@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "dev.voidclient.amethyst.servermixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ChunkMapAccessor",
+    "CustomPayloadCodecMixin",
+    "MinecraftServerMixin",
+    "ServerGamePacketListenerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

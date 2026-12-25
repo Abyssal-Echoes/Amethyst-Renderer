@@ -1,0 +1,103 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.16'
+}
+
+version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.32')
+group = 'dev.voidclient'
+
+base {
+    archivesName = 'amethyst-renderer'
+}
+
+sourceSets {
+    stubs {
+        compileClasspath += main.compileClasspath
+    }
+    main {
+        compileClasspath += stubs.output
+    }
+    // Scripted test runs, and frame times of any renderer. Neither is part of the mod.
+    dev {
+        compileClasspath += main.compileClasspath + main.output
+    }
+    benchmark {
+        compileClasspath += main.compileClasspath
+    }
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.0'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    withSourcesJar()
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand(version: project.version)
+    }
+    // Keep the installed DLLs on disk between launches. The client verifies the contents
+    // against these build-time digests before loading a previously extracted file.
+    doLast {
+        def natives = new File(destinationDir, 'natives/windows-x64')
+        def hashes = natives.listFiles().findAll { it.name.endsWith('.dll') }.sort { it.name }.collect { file ->
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            file.eachByte(65536) { bytes, len -> digest.update(bytes, 0, len) }
+            file.name + '=' + digest.digest().encodeHex().toString()
+        }
+        new File(destinationDir, 'amethyst/natives.properties').setText(hashes.join('\n') + '\n', 'UTF-8')
+    }
+}
+
+tasks.named('jar', Jar) {
+    // The license and its texts at the top of the JAR, as Fabric mods usually ship them.
+    from(rootProject.file('LICENSE'))
+    from(rootProject.file('COPYING'))
+    from(rootProject.file('COPYING.LESSER'))
+    if (project.hasProperty("quickJar")) entryCompression = ZipEntryCompression.STORED
+}
+
+def benchmarkHarness = tasks.register('benchmarkHarnessJar', Jar) {
+    archiveClassifier = 'frame-capture'
+    from(sourceSets.benchmark.output)
+}
+
+def devTools = tasks.register('devToolsJar', Jar) {
+    archiveClassifier = 'dev-tools'
+    from(sourceSets.dev.output)
+}
+
+// The part for servers: the terrain store and what sends it, without the renderer, shaders or native libraries.
+def serverJar = tasks.register('serverJar', Jar) {
+    archiveBaseName = 'amethyst-server'
+    from(sourceSets.main.output) {
+        include 'dev/voidclient/amethyst/servermixin/**'
+        ['ServerTerrain', 'SavedChunk', 'TerrainPayload', 'TerrainWire', 'VoxelStore', 'VoxelData', 'Voxelizer'].each {
+            include "dev/voidclient/amethyst/${it}.class", "dev/voidclient/amethyst/${it}\$*.class"
+        }
+        include 'amethyst.server.mixins.json', 'amethyst/menu-crystal.png'
+    }
+    from('src/server/resources') {
+        expand(version: project.version)
+    }
+    from(rootProject.file('LICENSE'))
+    from(rootProject.file('COPYING'))
+    from(rootProject.file('COPYING.LESSER'))
+    inputs.property 'version', project.version
+}
+
+tasks.named('assemble') { dependsOn(benchmarkHarness, devTools, serverJar) }

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.voidclient.amethyst.devmixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["DevGameRendererMixin", "DevMinecraftMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

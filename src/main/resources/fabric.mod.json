@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "amethyst_renderer",
+  "version": "${version}",
+  "name": "Amethyst Renderer",
+  "description": "Vulkan terrain rendering, distant landscapes, shader packs and built-in upscaling for Minecraft 26.x.",
+  "authors": ["Abyssal Echoes"],
+  "contributors": ["Armazi", "Neverite"],
+  "license": "LGPL-3.0-only",
+  "icon": "amethyst/menu-crystal.png",
+  "environment": "client",
+  "mixins": ["amethyst.mixins.json", "amethyst.server.mixins.json", "amethyst.upscale.mixins.json"],
+  "entrypoints": {
+    "modmenu": ["dev.voidclient.amethyst.compat.ModMenuEntry"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "java": ">=25"
+  },
+  "breaks": {
+    "sodium": "*",
+    "mcupscaler": "*",
+    "c2me": "*"
+  }
+}

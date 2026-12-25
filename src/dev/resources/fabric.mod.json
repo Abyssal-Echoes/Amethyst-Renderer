@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "amethyst_dev_tools",
+  "version": "1.0.0",
+  "name": "Amethyst Dev Tools",
+  "description": "Scripted test runs for Amethyst Renderer: screenshots, recordings and generation checks. Not for playing.",
+  "license": "LGPL-3.0-only",
+  "environment": "client",
+  "mixins": ["amethyst.dev.mixins.json"],
+  "depends": { "amethyst_renderer": "*", "minecraft": "26.3", "java": ">=25" }
+}

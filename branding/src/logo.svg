@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Amethyst Renderer</title>
+  <defs>
+    <linearGradient id="table" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F6EEFF"/>
+      <stop offset="1" stop-color="#D2B3FF"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feFlood flood-color="#A36BFF" flood-opacity="0.55"/>
+      <feComposite operator="in" in2="SourceAlpha"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="sparkle" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#glow)" stroke-linejoin="round">
+    <!-- Top face: a gem table surrounded by four facets -->
+    <polygon points="256,72 416,164 328,164 256,122.6" fill="#E4D0FF"/>
+    <polygon points="416,164 256,256 256,205.4 328,164" fill="#BF95FF"/>
+    <polygon points="256,256 96,164 184,164 256,205.4" fill="#CBA8FF"/>
+    <polygon points="96,164 256,72 256,122.6 184,164" fill="#DCC2FF"/>
+    <polygon points="256,122.6 328,164 256,205.4 184,164" fill="url(#table)"/>
+    <!-- Left face, faceted around its center -->
+    <polygon points="96,164 256,256 176,302" fill="#A774FF"/>
+    <polygon points="256,256 256,440 176,302" fill="#8E55F5"/>
+    <polygon points="256,440 96,348 176,302" fill="#7A3FE4"/>
+    <polygon points="96,348 96,164 176,302" fill="#9763F8"/>
+    <!-- Right face -->
+    <polygon points="256,256 416,164 336,302" fill="#6B33C9"/>
+    <polygon points="416,164 416,348 336,302" fill="#5A27B0"/>
+    <polygon points="416,348 256,440 336,302" fill="#4A1E95"/>
+    <polygon points="256,440 256,256 336,302" fill="#5F2BB8"/>
+    <!-- Edge light -->
+    <polyline points="96,164 256,256 416,164" fill="none" stroke="#F3E9FF" stroke-opacity="0.75" stroke-width="4"/>
+    <line x1="256" y1="256" x2="256" y2="440" stroke="#F3E9FF" stroke-opacity="0.45" stroke-width="4"/>
+    <polygon points="256,72 416,164 416,348 256,440 96,348 96,164" fill="none" stroke="#2A1150" stroke-opacity="0.35" stroke-width="3"/>
+  </g>
+  <!-- Sparkle -->
+  <path filter="url(#sparkle)" fill="#FFFFFF"
+        d="M410 54 C413 78 420 85 444 88 C420 91 413 98 410 122 C407 98 400 91 376 88 C400 85 407 78 410 54 Z"/>
+</svg>

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.voidclient.amethyst.capture.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["CaptureMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

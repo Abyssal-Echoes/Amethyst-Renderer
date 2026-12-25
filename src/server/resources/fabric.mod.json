@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "amethyst_renderer_server",
+  "version": "${version}",
+  "name": "Amethyst Server",
+  "description": "Sends distant terrain to players who have Amethyst Renderer. Players without it are not affected.",
+  "authors": ["Abyssal Echoes"],
+  "contributors": ["Armazi", "Neverite"],
+  "license": "LGPL-3.0-only",
+  "icon": "amethyst/menu-crystal.png",
+  "environment": "server",
+  "mixins": ["amethyst.server.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "java": ">=25"
+  }
+}

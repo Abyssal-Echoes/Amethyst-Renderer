@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "amethyst_frame_capture",
+  "version": "1.0.0",
+  "name": "Amethyst Frame Capture",
+  "environment": "client",
+  "mixins": ["amethyst.capture.mixins.json"],
+  "depends": { "minecraft": "26.3", "java": ">=25" }
+}

@@ -40,16 +40,17 @@ Shader packs go in `shaderpacks`. **F8** opens a menu to switch between them and
 
 Settings are saved in `config/amethyst-renderer.json`.
 
-## Status
+## More
 
-The source code and the first download are not here yet.
-
-To report a problem or suggest something, see [CONTRIBUTING](CONTRIBUTING.md).
+- [Building, source layout and tests](docs/DEVELOPMENT.md)
+- [Distant terrain from servers](docs/SERVER-SUPPORT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
 
 ## License
 
 LGPL-3.0-only, with a permission to combine it with the bundled libraries; see [LICENSE](LICENSE). The upscaling is
 based on [MCUpscaler](https://github.com/ConnRaus/MCUpscaler) (MIT). DLSS, FidelityFX and XeSS come under their own
-licenses.
+licenses, in `src/main/resources/amethyst/licenses`.
 
 Made by Abyssal Echoes: Armazi and Neverite.
