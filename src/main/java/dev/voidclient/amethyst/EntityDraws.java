@@ -9,14 +9,12 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import dev.voidclient.amethyst.mixin.TextureManagerAccessor;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
@@ -100,13 +98,12 @@ public final class EntityDraws {
     static void drawOverlays(RenderPass pass, List<Overlay> overlays) {
         for (var overlay : overlays) {
             var info = overlay.info();
-            pass.setPipeline(RenderSystem.getCompiledPipeline(overlay.pipeline()));
-            var scissor = overlay.type().scissorState();
-            if (scissor.enabled()) {
-                pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
-            } else {
-                pass.disableScissor();
+            var pipeline = GamePipelines.compiled(overlay.pipeline(), pass);
+            if (pipeline == null) {
+                continue;
             }
+            pass.setPipeline(pipeline);
+            GamePipelines.scissor(pass, overlay.type());
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("Projection", overlay.projection());
             pass.setUniform("DynamicTransforms", overlay.type().dynamicTransforms());
@@ -227,10 +224,10 @@ public final class EntityDraws {
      */
     public static boolean record(PreparedRenderType type, StagedVertexBuffer.ExecuteInfo info, RenderPipeline pipeline) {
         var list = target;
-        var kind = list == null ? null : kind(pipeline.getLocation().getPath());
+        var kind = list == null ? null : kind(GamePipelines.name(pipeline));
         // Lines are stored as quads, two copies of each end, whatever the pipeline says.
         if (kind == null || (info.topology() != pipeline.getPrimitiveTopology() && kind != Kind.LINES)
-                || !pipeline.getVertexFormatBinding(0).equals(formatOf(kind).getVertexFormatBinding(0))) {
+                || !pipeline.getVertexFormatBinding(0).equals(GamePipelines.of(kind).getVertexFormatBinding(0))) {
             return holdOverlay(type, info, pipeline);
         }
         if (kind == Kind.LINES || kind == Kind.DAMAGED) {
@@ -290,8 +287,8 @@ public final class EntityDraws {
             RenderPipeline pipeline) {
         // Only draws into the game's own image: see-through draws for its blending passes go elsewhere. Packs replace
         // the game's round entity shadows, as in Iris.
-        if (!holdOverlays || pipeline != type.pipeline() || info.indexBuffer() == null
-                || pipeline.getLocation().getPath().equals("pipeline/entity_shadow")) {
+        if (!holdOverlays || !GamePipelines.drawsMain(type, pipeline) || info.indexBuffer() == null
+                || GamePipelines.name(pipeline).equals("pipeline/entity_shadow")) {
             return false;
         }
         (target == HAND ? HAND_OVERLAYS : OVERLAYS).add(new Overlay(type, info, pipeline,
@@ -329,26 +326,6 @@ public final class EntityDraws {
             }
             return false;
         });
-    }
-
-    /** The game pipeline whose vertex layout a kind of draw has. */
-    static RenderPipeline formatOf(Kind kind) {
-        return switch (kind) {
-            case WEATHER -> RenderPipelines.WEATHER;
-            case PARTICLE -> RenderPipelines.OPAQUE_PARTICLE;
-            case PARTICLE_TRANSLUCENT -> RenderPipelines.TRANSLUCENT_PARTICLE;
-            case CELESTIAL -> RenderPipelines.CELESTIAL;
-            case BEACON -> RenderPipelines.BEACON_BEAM_OPAQUE;
-            case BEACON_TRANSLUCENT -> RenderPipelines.BEACON_BEAM_TRANSLUCENT;
-            case GLINT -> RenderPipelines.GLINT;
-            case EYES -> RenderPipelines.EYES;
-            case CLOUDS -> RenderPipelines.CLOUDS;
-            case DAMAGED -> RenderPipelines.CRUMBLING;
-            // Outlines are partly see-through; opaque lines blend the same.
-            case LINES -> RenderPipelines.LINES_TRANSLUCENT;
-            case TRANSLUCENT -> RenderPipelines.ENTITY_TRANSLUCENT;
-            default -> RenderPipelines.ENTITY_SOLID;
-        };
     }
 
     /** Which pack program draws a pipeline, or null for draws that keep the game's look. */
@@ -405,18 +382,7 @@ public final class EntityDraws {
         if (known != null) {
             return known;
         }
-        String path = null;
-        try {
-            var textures = ((TextureManagerAccessor) Minecraft.getInstance().getTextureManager()).amethyst$byPath();
-            for (var entry : textures.entrySet()) {
-                if (entry.getValue().getTextureView() == texture) {
-                    path = entry.getKey().getPath();
-                    break;
-                }
-            }
-        } catch (RuntimeException ignored) {
-            // A texture that is not loaded yet: unknown.
-        }
+        String path = GameTextures.path(texture);
         int[] ids = identify(path, entityIds, blockIds);
         IDENTIFIED.put(texture, ids);
         return ids;

@@ -3,6 +3,7 @@ package dev.voidclient.amethyst.mixin;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import dev.voidclient.amethyst.EntityDraws;
+import dev.voidclient.amethyst.GameTextures;
 import java.util.List;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
@@ -39,7 +40,7 @@ abstract class QuadParticleFeatureRendererMixin {
                 continue;
             }
             skip |= EntityDraws.recordParticles(entry.getKey().translucent(), amethyst$transforms,
-                buffer.getExecuteInfo(entry.getValue()), texture.getTextureView(), texture.getSampler());
+                buffer.getExecuteInfo(entry.getValue()), GameTextures.view(texture), GameTextures.sampler(texture));
         }
         if (skip && prepared.amethyst$translucent()) {
             callback.cancel();

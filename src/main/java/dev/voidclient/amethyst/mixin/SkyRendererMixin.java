@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import dev.voidclient.amethyst.EntityDraws;
+import dev.voidclient.amethyst.GameTextures;
 import dev.voidclient.amethyst.ShaderPacks;
 import java.util.function.Supplier;
 import net.minecraft.client.renderer.SkyRenderer;
@@ -73,7 +74,7 @@ abstract class SkyRendererMixin {
             GpuBuffer indices, GpuBuffer vertices, int baseVertex, CallbackInfo callback) {
         // The game passes the shared quad indices first, then the body's own vertices.
         if (EntityDraws.recordCelestial(transforms, vertices, indices, quadIndices.type(), baseVertex,
-                celestialsAtlas.getTextureView(), celestialsAtlas.getSampler())) {
+                GameTextures.view(celestialsAtlas), GameTextures.sampler(celestialsAtlas))) {
             callback.cancel();
         }
     }

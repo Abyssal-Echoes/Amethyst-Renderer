@@ -287,7 +287,7 @@ final class PackTranslator {
     private static final Pattern NON_CONSTANT_CONST = Pattern.compile(
         "\\bconst\\s+((?:mat[234](?:x[234])?|[dbiu]?vec[234]|float|int)\\s+\\w+\\s*=[^;]*\\b(?:transpose|inverse|determinant|outerProduct)\\s*\\()");
     private static final Pattern VANILLA_INPUTS = Pattern.compile(
-        "\\b(Position|Color|UV0|UV1|UV2|Normal|ChunkPosition|ChunkVisibility)\\b");
+        "\\b(Position|Color|UV0|UV1|UV2|Normal|ChunkPosition|ChunkVisibility|BufferStartOffsets|TerrainVertexBuffer)\\b");
     /**
      * Full-screen programs draw a quad from 0 to 1, two triangles of six vertices, as in Iris: packs scale these
      * positions to draw a pass into part of a buffer, which an oversized single triangle would not cover.
@@ -2443,13 +2443,8 @@ final class PackTranslator {
             }
             if (!fragment && mode.terrainVertices()) {
                 out.append("#define amethystExactClip (amethystProjMat * amethystModelViewMat * vec4(amethystModel, 1.0))\n");
+                out.append(TerrainVertices.INPUT);
                 out.append("""
-                    layout(location = 0) in vec3 Position;
-                    layout(location = 1) in vec4 Color;
-                    layout(location = 2) in vec2 UV0;
-                    layout(location = 3) in ivec2 UV2;
-                    layout(location = 4) in ivec3 ChunkPosition;
-                    layout(location = 5) in float ChunkVisibility;
                     vec3 amethystModelOf() {
                         return Position + vec3(ChunkPosition - amethystCameraBlockPos) + amethystCameraOffset;
                     }

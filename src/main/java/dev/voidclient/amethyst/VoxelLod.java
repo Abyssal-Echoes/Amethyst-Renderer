@@ -22,7 +22,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.server.level.ChunkTrackingView;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -775,8 +774,7 @@ final class VoxelLod implements AutoCloseable {
         RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).requestIndexCount(INDEX_QUADS * 6);
         debugQuads = 0;
         hiddenUnits = 0;
-        var textures = Minecraft.getInstance().getTextureManager();
-        var view0 = textures.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+        var view0 = GameTextures.blocks();
         if (atlas != view0) {
             if (atlas != null) {
                 LodModels.reset();
@@ -1064,7 +1062,7 @@ final class VoxelLod implements AutoCloseable {
         if (visible.isEmpty() || pipelineFailed || atlas == null) {
             return;
         }
-        var pipeline = RenderSystem.getCompiledPipelineNullable(HorizonPipeline.VOXEL_PIPELINE);
+        var pipeline = GamePipelines.compiled(HorizonPipeline.VOXEL_PIPELINE, pass);
         if (pipeline == null) {
             pipelineFailed = true;
             LoggerFactory.getLogger("Amethyst Renderer").warn("The voxel terrain pipeline is unavailable");
@@ -1090,7 +1088,7 @@ final class VoxelLod implements AutoCloseable {
         if (!anyClear) {
             return;
         }
-        var clear = RenderSystem.getCompiledPipelineNullable(HorizonPipeline.VOXEL_CLEAR_PIPELINE);
+        var clear = GamePipelines.compiled(HorizonPipeline.VOXEL_CLEAR_PIPELINE, pass);
         if (clear == null) {
             return;
         }

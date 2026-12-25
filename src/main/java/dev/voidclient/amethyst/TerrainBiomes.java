@@ -16,7 +16,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.random.Weighted;
 import net.minecraft.util.valueproviders.IntProvider;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.FoliageColor;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
@@ -25,13 +24,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.chunk.PalettedContainerFactory;
-import net.minecraft.world.level.chunk.ProtoChunk;
-import net.minecraft.world.level.chunk.UpgradeData;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.WorldGenerationContext;
 import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
 import net.minecraft.world.level.levelgen.densityfunction.DensitySamplerSet;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
@@ -45,7 +39,6 @@ import net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvi
 import net.minecraft.world.level.levelgen.feature.stateproviders.NoiseProvider;
 import net.minecraft.world.level.levelgen.feature.stateproviders.SimpleStateProvider;
 import net.minecraft.world.level.levelgen.feature.stateproviders.WeightedStateProvider;
-import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
 import net.minecraft.world.level.levelgen.placement.CaveSurface;
 import net.minecraft.world.level.levelgen.placement.CountPlacement;
 import net.minecraft.world.level.levelgen.placement.HeightRangePlacement;
@@ -170,10 +163,8 @@ record TerrainBiomes(long seed, Lookup lookup) {
     /** The ground of any biome, asked from the world's own surface rules, so biomes of data packs and mods are right too. */
     static final class Rules {
         private final RandomState state;
-        private final MaterialRule rule;
         private final int sea;
-        private final WorldGenerationContext generation;
-        private final ProtoChunk chunk;
+        private final GameWorldgen.Surface top;
         private final DensitySampler surface;
         private final Map<Biome, List<Paint>> repainted = new IdentityHashMap<>();
         // Samplers with a cache belong to one thread.
@@ -182,23 +173,18 @@ record TerrainBiomes(long seed, Lookup lookup) {
         Rules(NoiseBasedChunkGenerator noise, RandomState state, LevelHeightAccessor level, RegistryAccess registries) {
             this.state = state;
             var settings = noise.generatorSettings().value();
-            rule = settings.materialRule().value();
             sea = settings.seaLevel();
             samplers = ThreadLocal.withInitial(
                 () -> state.samplersWithContext(SamplerContext.builder().enableCaches().build()));
             surface = state.getSampler(settings.noiseRouter().chunkSurfaceLevel());
-            generation = new WorldGenerationContext(noise, level);
-            // An empty chunk: only its flat height map is read, for the slope. Made now, as reading it would make it.
-            chunk = new ProtoChunk(new ChunkPos(0, 0), UpgradeData.EMPTY, level, PalettedContainerFactory.create(registries), null);
-            chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+            top = new GameWorldgen.Surface(noise, state, level, registries);
         }
 
         int at(Holder<Biome> biome, BlockPos block) {
-            return state.surfaceSystem().topMaterial(rule, state, generation, pos -> biome, chunk, samplers.get(), block,
-                false).map(top -> {
-                    for (var paint : repainted.getOrDefault(biome.value(), List.of())) top = paint.over(top, block);
-                    return ground(top);
-                }).orElse(ROCK);
+            var found = top.top(biome, samplers.get(), block);
+            if (found == null) return ROCK;
+            for (var paint : repainted.getOrDefault(biome.value(), List.of())) found = paint.over(found, block);
+            return ground(found);
         }
 
         /** How often each ground was found in several places, tried because rules mix materials with noise. */

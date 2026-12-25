@@ -8,7 +8,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
+import com.mojang.renderpearl.backend.api.BackendRenderPipeline.CreateInfo;
 import com.mojang.renderpearl.backend.api.SpvModule;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
@@ -151,7 +151,7 @@ public final class PackStorage implements AutoCloseable {
     }
 
     /** Whether one of a pipeline's programs uses set 1. */
-    public static boolean usesStorage(BackendRenderPipeline.CreateInfo info) {
+    public static boolean usesStorage(CreateInfo info) {
         for (var shader : info.shaders()) {
             if (STORAGE_MODULES.contains(shader.module())) {
                 return true;

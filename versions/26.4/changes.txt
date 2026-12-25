@@ -1,0 +1,156 @@
+file main/resources/amethyst.mixins.json
+-    "TextureManagerAccessor",
++    "FrontendRenderPassMixin",
++    "TextureEntryAccessor",
++    "TextureManagerAccessor",
+
+An output whose buffer has another size than the pass needs an attachment of its format here.
+file main/java/dev/voidclient/amethyst/ShaderPacks.java
+-                descriptor.withUnusedColorAttachment();
++                descriptor.withColorAttachment(GameTextures.unused(formatOf(target), width, height));
+
+-                            descriptor.withUnusedColorAttachment();
++                            descriptor.withColorAttachment(GameTextures.unused(formatOf(target), size[0], size[1]));
+
+F3 lines are in groups here, which keep them together and in order.
+file main/java/dev/voidclient/amethyst/AmethystDebugEntry.java
+-    public static final Identifier ID = Identifier.fromNamespaceAndPath("amethyst_renderer", "terrain");
++    public static final ResourceKey<DebugScreenEntry> ID = ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY,
++        Identifier.fromNamespaceAndPath("amethyst_renderer", "terrain"));
++    private static final DebugGroup GROUP = new DebugGroup(Component.literal("Amethyst"), OptionalInt.empty(),
++        Optional.of(DebugColumn.Side.LEFT)) {};
+
+-                LINES.add(line);
+-            }
+-        }
++                LINES.add(line);
++            }
++        }
++        displayer.addToGroup(GROUP, LINES);
+remove main/java/dev/voidclient/amethyst/mixin/DebugScreenOverlayMixin.java
+file main/resources/amethyst.mixins.json
+-    "DebugScreenOverlayMixin",
+
+The game makes the sky with the target it is given.
+remove main/java/dev/voidclient/upscale/mixin/SkyRendererMixin.java
+
+Mixins that have no counterpart, as the game builds sky passes, pipelines and terrain in other ways.
+file main/resources/amethyst.upscale.mixins.json
+-    "SkyRendererMixin",
+file main/resources/amethyst.mixins.json
+-    "RenderPipelinesMixin",
+
+-    "MaterialSystemMixin",
+-    "MaterialRuleContextMixin",
+
+-    "AquiferMixin",
+-    "TerrainFillMixin",
+remove main/java/dev/voidclient/amethyst/mixin/RenderPipelinesMixin.java
+
+Terrain is filled, painted and carved in one go here: the faster fill and surface rules do not apply.
+remove main/java/dev/voidclient/amethyst/mixin/MaterialSystemMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/MaterialRuleContextMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/AquiferMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/TerrainFillMixin.java
+remove main/java/dev/voidclient/amethyst/worldgen/TerrainFill.java
+remove main/java/dev/voidclient/amethyst/worldgen/SurfaceRules.java
+remove main/java/dev/voidclient/amethyst/worldgen/SurfaceColumn.java
+
+file main/java/dev/voidclient/amethyst/AmethystDebugEntry.java
+-import java.util.List;
++import java.util.List;
++import java.util.Optional;
++import java.util.OptionalInt;
++import net.minecraft.client.core.registries.ClientRegistries;
++import net.minecraft.client.gui.components.debug.DebugColumn;
++import net.minecraft.client.gui.components.debug.DebugGroup;
++import net.minecraft.network.chat.Component;
++import net.minecraft.resources.ResourceKey;
+
+file main/java/dev/voidclient/amethyst/mixin/DebugScreenEntryListMixin.java
+-    private Map<Identifier, DebugScreenEntryStatus> allStatuses;
++    private Map<ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus> allStatuses;
+
+-import net.minecraft.resources.Identifier;
++import net.minecraft.client.gui.components.debug.DebugScreenEntry;
++import net.minecraft.resources.ResourceKey;
+
+Screens ask for the mouse themselves.
+file main/java/dev/voidclient/amethyst/AmethystSettingsScreen.java
+-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+-        super.extractBackground(graphics, mouseX, mouseY, partialTick);
++    public void extractBackground(GuiGraphicsExtractor graphics) {
++        super.extractBackground(graphics);
+
+-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
++    public void extractRenderState(GuiGraphicsExtractor graphics) {
++        super.extractRenderState(graphics);
++        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
+file main/java/dev/voidclient/amethyst/ShaderSwitcher.java
+-    @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float tick) {
++    @Override public void extractRenderState(GuiGraphicsExtractor g) {
++        int mx = g.mouseX(), my = g.mouseY();
+
+file main/java/dev/voidclient/amethyst/PackStorage.java
+-            if (STORAGE_MODULES.contains(shader.module())) {
++            if (STORAGE_MODULES.contains(shader)) {
+file main/java/dev/voidclient/amethyst/WaterBlendPipeline.java
+-            base.pushConstantSize(), base.getSortKey());
++            base.pushConstantSize());
+
+Uniforms carry their binding number.
+file main/java/dev/voidclient/amethyst/PackGeometry.java
+-            bindings.put(info.uniforms().get(i).name(), i);
++            bindings.put(info.uniforms().get(i).name(), info.uniforms().get(i).binding());
+
+file main/java/dev/voidclient/amethyst/mixin/ChunkSectionsToRenderMixin.java
+-            GpuTextureView texture, boolean flag, CallbackInfo callback) {
++            GpuTextureView texture, ChunkSectionsToRender.ImprovedFogTextures fog, boolean wireframe, boolean waterMask,
++            CallbackInfo callback) {
+file main/java/dev/voidclient/amethyst/mixin/CloudRendererMixin.java
+-    @Inject(method = {"render(Lnet/minecraft/client/CloudStatus;Lcom/mojang/renderpearl/api/commands/RenderPass;)V",
+-        "renderOit"}, at = @At("HEAD"), cancellable = true, require = 1)
++    @Inject(method = "render(Lnet/minecraft/client/CloudStatus;Lcom/mojang/renderpearl/api/commands/RenderPass;)V",
++        at = @At("HEAD"), cancellable = true, require = 1)
+
+file main/java/dev/voidclient/amethyst/mixin/LevelRendererMixin.java
+-            CameraRenderState camera, GpuBufferSlice fog, Vector4f fogColor, boolean sky, boolean depth,
+-            CallbackInfo callback) {
++            CameraRenderState camera, GpuBufferSlice fog, boolean sky, CallbackInfo callback) {
+
+-        target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Z)V",
++        target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender$ImprovedFogTextures;ZZ)V",
+
+-    private void amethyst$drawHorizon(ChunkSectionsToRender chunks, FeatureRenderDispatcher.PreparedFrame features,
+-            RenderPass pass, CallbackInfo callback) {
++    private void amethyst$drawHorizon(ChunkSectionsToRender chunks, ChunkSectionsToRender.ImprovedFogTextures fog,
++            FeatureRenderDispatcher.PreparedFrame features, RenderPass pass, boolean flag, CallbackInfo callback) {
+
+-    private void amethyst$solidDone(ChunkSectionsToRender chunks, FeatureRenderDispatcher.PreparedFrame features,
+-            RenderPass pass, CallbackInfo callback) {
++    private void amethyst$solidDone(CallbackInfo callback) {
+
+-    private void amethyst$terrainStart(ChunkSectionsToRender chunks, FeatureRenderDispatcher.PreparedFrame features,
+-            RenderPass pass, CallbackInfo callback) {
++    private void amethyst$terrainStart(CallbackInfo callback) {
+
+file main/java/dev/voidclient/upscale/mixin/FirstPersonHandsMixin.java
+-    @Inject(method = "renderPlayerHand", at = @At("HEAD"), require = 0)
++    @Inject(method = "submitPlayerHand", at = @At("HEAD"), require = 0)
+
+The test tools.
+file dev/java/dev/voidclient/amethyst/DevShots.java
+-                        InputConstants.KEY_RETURN, 0, 0));
++                        InputConstants.KEY_RETURN, 0, 0, false));
+file dev/java/dev/voidclient/amethyst/FrameRecorder.java
+-        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffer, 0L,
+-            () -> read(buffer, time), 0);
++        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffer, 0L, 0);
++        RenderSystem.queueFencedTask(() -> read(buffer, time));
+
+file main/java/dev/voidclient/amethyst/mixin/FogRendererMixin.java
+-    private void amethyst$joinDistantTerrain(Camera camera, int renderDistance, DeltaTracker delta, float darken,
+-            ClientLevel level, CallbackInfoReturnable<FogData> callback) {
++    private void amethyst$joinDistantTerrain(Camera camera, int renderDistance, DeltaTracker delta, float darken,
++            ClientLevel level, boolean bossFog, CallbackInfoReturnable<FogData> callback) {

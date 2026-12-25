@@ -5,5 +5,5 @@
   "name": "Amethyst Frame Capture",
   "environment": "client",
   "mixins": ["amethyst.capture.mixins.json"],
-  "depends": { "minecraft": "26.3", "java": ">=25" }
+  "depends": { "minecraft": "${minecraft}", "java": ">=25" }
 }

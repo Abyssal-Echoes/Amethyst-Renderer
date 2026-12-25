@@ -3,7 +3,6 @@ package dev.voidclient.amethyst;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.voidclient.amethyst.GraphicsProfiles.Setting;
 import dev.voidclient.amethyst.mixin.OptionInstanceAccessor;
-import dev.voidclient.amethyst.mixin.TooltipAccessor;
 import dev.voidclient.amethyst.mixin.VideoSettingsScreenAccessor;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -30,10 +29,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import org.slf4j.LoggerFactory;
 
@@ -782,7 +778,7 @@ public final class AmethystSettingsScreen extends Screen {
         if (hover) {
             var tooltip = access.amethyst$tooltip().apply(value);
             hoveredHelp = tooltip == null ? null
-                : ((TooltipAccessor) tooltip).amethyst$message();
+                : GameGui.text(tooltip);
         }
         if (values instanceof OptionInstance.SliderableValueSet<T> range) {
             int steps = values instanceof OptionInstance.IntRangeBase ints
@@ -835,7 +831,7 @@ public final class AmethystSettingsScreen extends Screen {
             }
         } else if (values instanceof OptionInstance.CycleableValueSet<T> cycle) {
             List<T> list = cycle.valueListSupplier().getSelectedList();
-            Consumer<T> choose = chosen -> cycle.valueSetter().set(option, chosen);
+            Consumer<T> choose = chosen -> GameGui.choose(cycle, option, chosen);
             int cy = top + 6;
             if (value instanceof Boolean on) {
                 drawSwitch(graphics, cx1, cy, title, on, enabled, () -> choose.accept((T) Boolean.valueOf(!on)));
@@ -1188,7 +1184,7 @@ public final class AmethystSettingsScreen extends Screen {
             entries.remove(at);
             entries.addAll(at, rest);
         }
-        int columns = Mth.clamp(directives.columns.getOrDefault(screen, 2), 1, 4);
+        int columns = Math.clamp(directives.columns.getOrDefault(screen, 2), 1, 4);
         if (x1 - x0 < 150 * columns) {
             columns = Math.max(1, (x1 - x0) / 150);
         }
@@ -1325,7 +1321,7 @@ public final class AmethystSettingsScreen extends Screen {
                 @Override
                 public void drag(double mx, double my) {
                     int chosen = (int) Math.round((mx - bar0) / Math.max(1.0, bar1 - bar0) * (values.size() - 1));
-                    chosen = Mth.clamp(chosen, 0, values.size() - 1);
+                    chosen = Math.clamp(chosen, 0, values.size() - 1);
                     if (!values.get(chosen).equals(options.value(entry))) {
                         options.set(entry, values.get(chosen));
                         optionsChanged = true;
@@ -1563,7 +1559,7 @@ public final class AmethystSettingsScreen extends Screen {
             int controlHeight, int minControlWidth, Body body) {
         int width = x1 - x0;
         controlName = title.getString();
-        int controlWidth = Mth.clamp(width * 2 / 5, minControlWidth, Math.max(minControlWidth, 192));
+        int controlWidth = Math.clamp(width * 2 / 5, minControlWidth, Math.max(minControlWidth, 192));
         boolean stack = width - controlWidth - 30 < Math.max(108, font.width(title));
         if (stack) controlWidth = width - 20;
         int textWidth = stack ? width - 20 : width - controlWidth - 32;
@@ -1748,12 +1744,12 @@ public final class AmethystSettingsScreen extends Screen {
 
                 @Override
                 public void drag(double mx, double my) {
-                    change.accept(Mth.clamp(Math.round((float) ((mx - x0 - 3) / (x1 - x0 - 6) * steps)), 0, steps));
+                    change.accept(Math.clamp(Math.round((float) ((mx - x0 - 3) / (x1 - x0 - 6) * steps)), 0, steps));
                 }
 
                 @Override
                 public boolean scroll(int direction) {
-                    change.accept(Mth.clamp(index + direction, 0, steps));
+                    change.accept(Math.clamp(index + direction, 0, steps));
                     return true;
                 }
             });
@@ -1920,8 +1916,7 @@ public final class AmethystSettingsScreen extends Screen {
             if (target != null) {
                 dragged = target.control;
                 dragged.press(x, y);
-                minecraft.getSoundManager().play(SimpleSoundInstance
-                    .forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.0F, 0.35F));
+                minecraft.getSoundManager().play(GameGui.click(1.0F, 0.35F));
                 return true;
             }
         }

@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
-import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import org.slf4j.LoggerFactory;
 
@@ -74,8 +73,8 @@ final class PackTextures implements AutoCloseable {
         String path = spec.path();
         if (path.contains(":")) {
             // The game's own texture, such as minecraft:textures/environment/clouds.png.
-            var texture = Minecraft.getInstance().getTextureManager().getTexture(Identifier.parse(path));
-            return new Bound(texture.getTextureView(), RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST), null);
+            var texture = GameTextures.get(Identifier.parse(path));
+            return new Bound(GameTextures.view(texture), RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST), null);
         }
         byte[] data = files.get(path);
         if (data == null) {
@@ -123,7 +122,7 @@ final class PackTextures implements AutoCloseable {
                 textures.add(texture);
                 var view = device.createTextureView(texture);
                 views.add(view);
-                device.createCommandEncoder().writeToTexture(texture, image);
+                GameTextures.write(texture, image);
                 return new Bound(view, sampler(blur, clamp), null);
             } finally {
                 if (converted != null) {

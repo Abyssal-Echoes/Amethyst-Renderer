@@ -1,7 +1,7 @@
 package dev.voidclient.amethyst.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
-import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
+import com.mojang.renderpearl.backend.api.BackendRenderPipeline.CreateInfo;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import dev.voidclient.amethyst.PackGeometry;
@@ -24,7 +24,7 @@ public abstract class VulkanRenderPipelineMixin {
     @ModifyArg(method = "compile", at = @At(value = "INVOKE",
         target = "Lorg/lwjgl/vulkan/VkPipelineLayoutCreateInfo;pSetLayouts(Ljava/nio/LongBuffer;)Lorg/lwjgl/vulkan/VkPipelineLayoutCreateInfo;"))
     private static LongBuffer amethyst$addStorageSet(LongBuffer layouts, @Local(argsOnly = true) VulkanDevice device,
-            @Local(argsOnly = true) BackendRenderPipeline.CreateInfo info) {
+            @Local(argsOnly = true) CreateInfo info) {
         if (!PackStorage.usesStorage(info)) {
             return layouts;
         }
@@ -41,12 +41,12 @@ public abstract class VulkanRenderPipelineMixin {
         target = "Lorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;pStages(Lorg/lwjgl/vulkan/VkPipelineShaderStageCreateInfo$Buffer;)Lorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;"))
     private static VkPipelineShaderStageCreateInfo.Buffer amethyst$addGeometryStage(
             VkPipelineShaderStageCreateInfo.Buffer stages, @Local(argsOnly = true) VulkanDevice device,
-            @Local(argsOnly = true) BackendRenderPipeline.CreateInfo info) {
+            @Local(argsOnly = true) CreateInfo info) {
         return PackGeometry.stages(device, info, stages);
     }
 
     @Inject(method = "compile", at = @At("RETURN"))
-    private static void amethyst$recordStorage(VulkanDevice device, BackendRenderPipeline.CreateInfo info,
+    private static void amethyst$recordStorage(VulkanDevice device, CreateInfo info,
             CallbackInfoReturnable<VulkanRenderPipeline> result) {
         if (result.getReturnValue() != null && PackStorage.usesStorage(info)) {
             PackStorage.markStoragePipeline(result.getReturnValue());

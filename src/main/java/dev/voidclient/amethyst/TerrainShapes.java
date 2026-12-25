@@ -23,7 +23,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseRouterData;
@@ -144,7 +143,7 @@ final class TerrainShapes implements AutoCloseable {
         var source = level.getChunkSource();
         var generator = source.getGenerator();
         if (generator instanceof FlatLevelSource flat) {
-            int y = flat.getBaseHeight(0, 0, Heightmap.Types.WORLD_SURFACE_WG, level, source.randomState());
+            int y = GameWorldgen.height(flat, level, source.randomState());
             return y <= level.getMinY() || y < -64 || y > 447 ? null :
                 new TerrainShapes(folder.resolve("flat-" + y), -4096, (x, z) -> sample(y, 0, 0));
         }

@@ -1,0 +1,66 @@
+// The sources in src are for one game version. For another one, versions/<version> holds what differs:
+//   classes.txt  classes that have another name there, one "old new" per line
+//   changes.txt  lines to replace in one file: "file <path>", then the old lines with "-" and the new ones with "+"
+//                or "remove <path>" for a file this version has no use for
+//   main/java, test/java, ...  files to use in place of the ones in src
+ext.sourcesFor = { String version, File source, File target ->
+    def folder = rootProject.file("versions/${version}")
+    def names = [:], simple = [:]
+    def classes = new File(folder, 'classes.txt')
+    if (classes.exists()) classes.eachLine('UTF-8') { line ->
+        if (!line.isBlank()) {
+            def (from, to) = line.trim().split(/\s+/)
+            names[from] = to
+            def oldName = from.tokenize('.').last(), newName = to.tokenize('.').last()
+            if (oldName != newName) simple[oldName] = [to, newName]
+            names[from.replace('.', '/')] = to.replace('.', '/')
+        }
+    }
+    def renamed = names.isEmpty() ? null : java.util.regex.Pattern.compile(
+            '(?<![\\w./])(L?)(' + names.keySet().sort { -it.length() }.collect { java.util.regex.Pattern.quote(it) }.join('|') + ')(?!\\w)')
+
+    def changes = [:].withDefault { [] }, removed = [] as Set
+    def list = new File(folder, 'changes.txt')
+    if (list.exists()) {
+        def file = null, change = null
+        list.eachLine('UTF-8') { line ->
+            if (line.startsWith('remove ')) { removed << line.substring(7).trim(); change = null }
+            else if (line.startsWith('file ')) { file = line.substring(5).trim(); change = null }
+            else if (line.startsWith('-')) {
+                if (change == null || change.to) { change = [from: [], to: []]; changes[file] << change }
+                change.from << line.substring(1)
+            } else if (line.startsWith('+')) change.to << line.substring(1)
+            else change = null
+        }
+    }
+
+    project.delete(target)
+    def set = source.parentFile.name
+    ['java', 'resources'].each { kind ->
+        def shared = new File(source.parentFile, kind)
+        def own = new File(folder, "${set}/${kind}")
+        if (kind == source.name && shared.isDirectory()) shared.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+            def path = shared.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+            if (removed.remove("${set}/${kind}/${path}".toString()) || new File(own, path).exists()) return
+            def out = new File(target, path)
+            out.parentFile.mkdirs()
+            if (!(file.name ==~ /.*\.(java|json)/)) { out.bytes = file.bytes; return }
+            def text = file.getText('UTF-8').replace('\r\n', '\n')
+            if (renamed != null) text = renamed.matcher(text).replaceAll { m ->
+                java.util.regex.Matcher.quoteReplacement(m.group(1) + names[m.group(2)])
+            }
+            // A class whose own name changed too: every mention in the files that import it.
+            simple.each { old, now -> if (text.contains("import ${now[0]};")) text = text.replaceAll("\\b${old}\\b", now[1]) }
+            changes.remove("${set}/${kind}/${path}".toString())?.each { change ->
+                // Whole lines only, so a change cannot hit part of another line.
+                def old = '\n' + change.from.join('\n') + '\n', now = '\n' + change.to.collect { it + '\n' }.join('')
+                if (!text.contains(old)) throw new GradleException("versions/${version}: no longer in ${path}:${old}")
+                text = text.replace(old, now)
+            }
+            out.setText(text, 'UTF-8')
+        }
+        if (kind == source.name && own.isDirectory()) project.copy { from own; into target }
+    }
+    def unused = (changes.keySet() + removed).findAll { it.startsWith("${set}/${source.name}/") }
+    if (unused) throw new GradleException("versions/${version}: no such file ${unused}")
+}

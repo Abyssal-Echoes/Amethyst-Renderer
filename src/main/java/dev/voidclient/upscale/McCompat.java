@@ -11,6 +11,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
+import dev.voidclient.amethyst.GamePipelines;
 import dev.voidclient.upscale.mixin.CommandEncoderAccessor;
 import dev.voidclient.upscale.mixin.GpuDeviceAccessor;
 import net.minecraft.client.renderer.DebugCrosshairRenderer;
@@ -48,7 +49,7 @@ final class McCompat {
 
     /** Sets up {@code pass} to draw {@code source}, bilinear filtered, with a fullscreen triangle. */
     static void setupBlit(RenderPass pass, GpuTextureView source) {
-        pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.TRACY_BLIT));
+        pass.setPipeline(GamePipelines.compiled(RenderPipelines.TRACY_BLIT, pass));
         RenderSystem.bindDefaultUniforms(pass);
         pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
     }

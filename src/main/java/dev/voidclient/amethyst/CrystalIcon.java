@@ -2,10 +2,7 @@ package dev.voidclient.amethyst;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.slf4j.LoggerFactory;
 
@@ -22,8 +19,7 @@ final class CrystalIcon {
                 try (var source = NativeImage.read(stream)) {
                     var icon = new NativeImage(192, 192, false);
                     source.resizeSubRectTo(0, 0, source.getWidth(), source.getHeight(), icon);
-                    var texture = new DynamicTexture(() -> "Amethyst menu crystal", icon);
-                    Minecraft.getInstance().getTextureManager().register(ID, texture);
+                    GameTextures.register(ID, "Amethyst menu crystal", icon);
                     ready = true;
                 }
             } catch (IOException | RuntimeException error) {
@@ -31,7 +27,7 @@ final class CrystalIcon {
             }
         }
         if (ready) {
-            graphics.blit(RenderPipelines.GUI_TEXTURED, ID, x, y, 0.0F, 0.0F, size, size, size, size);
+            GameGui.image(graphics, ID, x, y, size);
         } else {
             AmethystSettingsScreen.drawLogo(graphics, x + (size - 15) / 2, y + (size - 15) / 2, 1);
         }

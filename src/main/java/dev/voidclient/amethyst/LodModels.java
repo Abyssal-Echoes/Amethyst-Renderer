@@ -500,7 +500,7 @@ final class LodModels {
                             images[mip].setPixel(x, y, level[y * size + x]);
                         }
                     }
-                    encoder.writeToTexture(texture, images[mip], mip, 0, tileX >> mip, tileY >> mip);
+                    GameTextures.write(encoder, texture, images[mip], mip, tileX >> mip, tileY >> mip);
                     if (mip + 1 < MIPS) {
                         level = shrink(level, size);
                     }

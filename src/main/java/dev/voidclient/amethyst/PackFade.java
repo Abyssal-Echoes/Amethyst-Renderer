@@ -106,7 +106,7 @@ final class PackFade {
             return;
         }
         float strength = strength(age++, (System.nanoTime() - started) / 1e9);
-        var pipeline = strength <= 0.0F ? null : RenderSystem.getCompiledPipelineNullable(pipeline(color));
+        var pipeline = strength <= 0.0F ? null : GamePipelines.compiled(pipeline(color), null, color.getFormat());
         if (pipeline == null) {
             cancel();
             return;
@@ -148,7 +148,7 @@ final class PackFade {
                 .withLocation(Identifier.fromNamespaceAndPath("amethyst_renderer", "pipeline/pack_fade"))
                 .withVertexShader(SHADER)
                 .withFragmentShader(SHADER)
-                .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), color.getFormat(),
+                .withColorTargetState(GamePipelines.target(Optional.of(BlendFunction.TRANSLUCENT), color.getFormat(),
                     ColorTargetState.WRITE_ALL))
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withCull(false)

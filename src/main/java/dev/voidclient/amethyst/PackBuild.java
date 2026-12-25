@@ -1,6 +1,6 @@
 package dev.voidclient.amethyst;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderSource;
@@ -16,7 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Util;
 
 /** Serial preparation on a worker. Device calls and pipeline finalization stay on the render thread. */
 final class PackBuild implements AutoCloseable {
@@ -114,8 +113,9 @@ final class PackBuild implements AutoCloseable {
         public void close() {}
     };
 
-    CompiledRenderPipeline compile(RenderPipeline pipeline) {
-        var future = gpu(() -> RenderSystem.getDevice().compilePipeline(pipeline, SOURCE, Util.backgroundExecutor()));
+    /** Compiles a pipeline for passes with these attachments; {@code depth} is null without a depth buffer. */
+    CompiledRenderPipeline compile(RenderPipeline pipeline, GpuFormat depth, GpuFormat... colors) {
+        var future = gpu(() -> GamePipelines.compile(pipeline, SOURCE, depth, colors));
         var pending = future.join(); // Only the loader waits for the compiler.
         // A pending pipeline must be finalized even if a world is being unloaded.
         return submit(() -> {

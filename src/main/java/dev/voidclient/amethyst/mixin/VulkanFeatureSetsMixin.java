@@ -29,6 +29,8 @@ public abstract class VulkanFeatureSetsMixin {
         sets.add(amethyst$set("Amethyst geometry programs", "geometryShader"));
         // Packs blend each of a program's buffers its own way (blend.<program>.colortexN).
         sets.add(amethyst$set("Amethyst independent blending", "independentBlend"));
+        // How compute programs are given their textures. Some game versions use the extension themselves, others do not.
+        sets.add(new FeatureSet("Amethyst compute programs", Set.of("VK_KHR_push_descriptor"), Set.of()));
         return sets;
     }
 

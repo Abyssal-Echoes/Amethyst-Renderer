@@ -1,9 +1,30 @@
+import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryContext
+import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryProcessorManager
+import net.fabricmc.loom.configuration.providers.minecraft.library.processors.LWJGL3UpgradeLibraryProcessor
+import net.fabricmc.loom.util.Platform
+
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.17.16'
 }
 
-version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.32')
 group = 'dev.voidclient'
+
+// The game version to build for: ./gradlew build -Pminecraft=26.4
+def sourceVersion = '26.3'
+def minecraftVersion = providers.gradleProperty('minecraft').getOrElse(sourceVersion)
+
+version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.33') + '+' + minecraftVersion
+
+loom {
+    if (minecraftVersion.startsWith('26.4')) {
+        // The game brings its own build of LWJGL. Loom would only check whether to raise the version, and cannot read
+        // the "-mojang" in this one.
+        def context = new LibraryContext(null, JavaVersion.VERSION_25)
+        libraryProcessors.set(LibraryProcessorManager.DEFAULT_LIBRARY_PROCESSORS.findAll { factory ->
+            !(factory.apply(Platform.CURRENT, context) instanceof LWJGL3UpgradeLibraryProcessor)
+        })
+    }
+}
 
 base {
     archivesName = 'amethyst-renderer'
@@ -25,8 +46,28 @@ sourceSets {
     }
 }
 
+if (minecraftVersion != sourceVersion) {
+    apply from: 'gradle/versions.gradle'
+    def folder = layout.buildDirectory.dir("versions/${minecraftVersion}").get().asFile
+    sourceSets.each { set ->
+        [java: set.java, resources: set.resources].each { kind, directories ->
+            def source = file("src/${set.name}/${kind}")
+            if (!source.isDirectory()) return
+            def target = new File(folder, "${set.name}/${kind}")
+            def prepare = tasks.register("prepare${set.name.capitalize()}${kind.capitalize()}") {
+                inputs.dir(source)
+                inputs.dir("versions/${minecraftVersion}")
+                inputs.file('gradle/versions.gradle')
+                outputs.dir(target)
+                doLast { sourcesFor(minecraftVersion, source, target) }
+            }
+            directories.setSrcDirs([files(target).builtBy(prepare)])
+        }
+    }
+}
+
 dependencies {
-    minecraft 'com.mojang:minecraft:26.3'
+    minecraft "com.mojang:minecraft:${minecraftVersion}"
     implementation 'net.fabricmc:fabric-loader:0.20.1'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.14.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.0'
@@ -45,11 +86,15 @@ java {
     withSourcesJar()
 }
 
-processResources {
-    inputs.property 'version', project.version
+tasks.withType(ProcessResources).configureEach {
+    def values = [version: project.version, minecraft: minecraftVersion]
+    inputs.properties(values)
     filesMatching('fabric.mod.json') {
-        expand(version: project.version)
+        expand(values)
     }
+}
+
+processResources {
     // Keep the installed DLLs on disk between launches. The client verifies the contents
     // against these build-time digests before loading a previously extracted file.
     doLast {
@@ -92,7 +137,7 @@ def serverJar = tasks.register('serverJar', Jar) {
         include 'amethyst.server.mixins.json', 'amethyst/menu-crystal.png'
     }
     from('src/server/resources') {
-        expand(version: project.version)
+        expand(version: project.version, minecraft: minecraftVersion)
     }
     from(rootProject.file('LICENSE'))
     from(rootProject.file('COPYING'))

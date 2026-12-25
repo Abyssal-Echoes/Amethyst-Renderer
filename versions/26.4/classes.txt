@@ -1,0 +1,8 @@
+com.mojang.renderpearl.api.pipeline.RenderPipeline com.mojang.blaze3d.pipeline.RenderPipeline
+com.mojang.renderpearl.api.pipeline.ShaderSource com.mojang.blaze3d.pipeline.ShaderSource
+com.mojang.renderpearl.api.vertex.VertexFormat com.mojang.blaze3d.vertex.VertexFormat
+com.mojang.renderpearl.backend.api.SpvModule com.mojang.renderpearl.api.pipeline.SpvModule
+net.minecraft.client.renderer.RenderPipelines net.minecraft.client.renderer.pipeline.RenderPipelines
+com.mojang.renderpearl.backend.api.BackendRenderPipeline.CreateInfo com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline.CreateInfo
+com.mojang.renderpearl.api.commands.RenderPassDescriptor dev.voidclient.amethyst.PassDescriptor
+net.minecraft.client.renderer.texture.AbstractTexture net.minecraft.client.renderer.texture.TextureHandle

@@ -1,5 +1,6 @@
 package dev.voidclient.amethyst.worldgen;
 
+import dev.voidclient.amethyst.GameWorldgen;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
@@ -27,7 +28,6 @@ import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.chunk.status.ChunkPyramid;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.level.levelgen.blending.Blender;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -96,30 +96,33 @@ public final class ScratchGeneration {
             chunks.put(pos.pack(), new ProtoChunk(pos, UpgradeData.EMPTY, level, level.palettedContainerFactory(), null));
         }
         if (level.getServer().getWorldGenSettings().options().generateStructures()) {
-            var state = source.getGeneratorState();
-            var templates = level.getStructureTemplateManager();
+            var running = new ArrayList<CompletableFuture<?>>();
             for (var chunk : chunks.values()) {
-                if (cancelled.getAsBoolean()) return;
-                generator.createStructures(level.registryAccess(), state, structures, chunk, templates, level.dimension());
+                if (cancelled.getAsBoolean()) break;
+                running.add(GameWorldgen.layOutStructures(level, structures, chunk));
             }
+            running.forEach(CompletableFuture::join);
+            if (cancelled.getAsBoolean()) return;
         }
         var ground = around(targets, 1);
         for (var pos : ground) {
             var region = new Region(chunk(pos));
             generator.createReferences(region, structures.forWorldGenRegion(region), region.chunk);
         }
-        inTurn(around(targets, 2), pos -> {
-            var region = new Region(chunk(pos));
-            return generator.createBiomes(random, Blender.empty(), structures.forWorldGenRegion(region), region.chunk);
-        }, ChunkStatus.BIOMES);
+        for (var step : GameWorldgen.BIOME_STEPS) {
+            inTurn(around(targets, step.reach()), pos -> {
+                var region = new Region(chunk(pos));
+                return step.work().start(level, structures.forWorldGenRegion(region), region.chunk, this::chunk);
+            }, step.reached());
+        }
         inTurn(ground, pos -> {
             var region = new Region(chunk(pos));
             var biomes = new ObjectOpenHashSet<Holder<Biome>>();
             for (int z = -1; z <= 1; z++) {
                 for (int x = -1; x <= 1; x++) region.getChunk(pos.x() + x, pos.z() + z).collectBiomesInPalette(biomes);
             }
-            return generator.buildTerrain(region.chunk, Blender.empty(), random, structures.forWorldGenRegion(region),
-                region.getBiomeManager(), region, biomes);
+            return GameWorldgen.buildTerrain(generator, region.chunk, random, structures.forWorldGenRegion(region), region,
+                biomes);
         }, ChunkStatus.TERRAIN);
         for (var pos : ground) {
             if (cancelled.getAsBoolean()) return;

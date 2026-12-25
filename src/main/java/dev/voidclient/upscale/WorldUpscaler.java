@@ -7,12 +7,12 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import dev.voidclient.amethyst.GamePipelines;
 import dev.voidclient.amethyst.ShaderPacks;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.Objects;
-import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.Projection;
@@ -933,9 +933,7 @@ public final class WorldUpscaler {
     }
 
     private static void upscaleBilinear(RenderTarget source, RenderTarget destination) {
-        try (RenderPass pass = RenderSystem.getDevice()
-            .createCommandEncoder()
-            .createRenderPass(() -> "Upscaler bilinear upscale", destination.getColorTextureView(), Optional.empty())) {
+        try (RenderPass pass = GamePipelines.drawInto(() -> "Upscaler bilinear upscale", destination.getColorTextureView())) {
             McCompat.setupBlit(pass, source.getColorTextureView());
             pass.draw(3, 1, 0, 0);
         }

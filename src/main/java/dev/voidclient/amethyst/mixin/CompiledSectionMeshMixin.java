@@ -1,8 +1,10 @@
 package dev.voidclient.amethyst.mixin;
 
 import dev.voidclient.amethyst.DirectionalTerrain;
+import dev.voidclient.amethyst.GamePipelines;
 import dev.voidclient.amethyst.TerrainBatches;
 import dev.voidclient.amethyst.TerrainMesh;
+import dev.voidclient.amethyst.TerrainVertices;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
@@ -31,19 +33,19 @@ abstract class CompiledSectionMeshMixin implements TerrainMesh {
         // Always marks face directions, which shader packs read as normals; sorts only with culling on.
         var solid = results.renderedLayers.get(ChunkSectionLayer.SOLID);
         if (solid != null) {
-            amethyst$solidRanges = DirectionalTerrain.group(solid,
-                DirectionalTerrain.ENABLED && ChunkSectionLayer.SOLID.pipeline(true).isCull());
+            amethyst$solidRanges = TerrainVertices.group(solid,
+                DirectionalTerrain.ENABLED && GamePipelines.terrain().isCull());
         }
         var cutout = results.renderedLayers.get(ChunkSectionLayer.CUTOUT);
         if (cutout != null) {
-            amethyst$cutoutRanges = DirectionalTerrain.group(cutout,
-                DirectionalTerrain.ENABLED && ChunkSectionLayer.CUTOUT.pipeline(true).isCull());
+            amethyst$cutoutRanges = TerrainVertices.group(cutout,
+                DirectionalTerrain.ENABLED && GamePipelines.terrain().isCull());
         }
         // Water and other translucent terrain get their directions too. Unmarked, every water face read as facing
         // up, so a waterfall's sides reflected the sky in bright streaks.
         var translucent = results.renderedLayers.get(ChunkSectionLayer.TRANSLUCENT);
         if (translucent != null) {
-            DirectionalTerrain.group(translucent, false, false);
+            TerrainVertices.group(translucent, false, false);
         }
     }
 

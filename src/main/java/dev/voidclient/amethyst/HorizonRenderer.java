@@ -4,7 +4,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import dev.voidclient.amethyst.mixin.BiomeManagerAccessor;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -351,7 +350,7 @@ public final class HorizonRenderer implements AutoCloseable {
             HANDOVER.clear();
             handoverLevel = null;
         } else if (active == null || active.level != minecraft.level || !active.key.equals(profile.dimension())) {
-            long fingerprint = ((BiomeManagerAccessor) minecraft.level.getBiomeManager()).amethyst$worldFingerprint();
+            long fingerprint = GameWorldgen.fingerprint(minecraft.level);
             String cacheKey = profile.dimension() + "|" + fingerprint;
             if (active != null) {
                 active.close();

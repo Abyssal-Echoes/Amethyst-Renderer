@@ -55,12 +55,10 @@ import java.util.regex.Pattern;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -195,12 +193,7 @@ public final class ShaderPacks {
             mat4 ShadowMat;
         };
 
-        layout(location = 0) in vec3 Position;
-        layout(location = 1) in vec4 Color;
-        layout(location = 2) in vec2 UV0;
-        layout(location = 3) in ivec2 UV2;
-        layout(location = 4) in ivec3 ChunkPosition;
-        layout(location = 5) in float ChunkVisibility;
+        """ + TerrainVertices.INPUT + """
 
         layout(location = 0) out vec2 texCoord0;
         layout(location = 1) out vec4 vertexColor;
@@ -684,13 +677,6 @@ public final class ShaderPacks {
         } else if (status.startsWith("Loading ") || status.startsWith("Failed:")) {
             status = renderer.failed != null ? "Failed: " + renderer.failed : renderer.runningStatus();
         }
-    }
-
-    /** The block atlas's texture, which the game makes anew when it reloads resources. */
-    private static Object blockAtlas() {
-        var texture = Minecraft.getInstance().getTextureManager()
-            .getTexture(TextureAtlas.LOCATION_BLOCKS);
-        return texture == null ? null : texture.getTexture();
     }
 
     /**
@@ -1197,10 +1183,10 @@ public final class ShaderPacks {
         private boolean closed;
 
         /** The block atlas the pack's block numbers were drawn from; a resource reload makes a new one. */
-        final Object atlas = blockAtlas();
+        final Object atlas = GameTextures.blocks();
 
         boolean compatible() {
-            return !stale && generation == ShaderPacks.generation && atlas == blockAtlas()
+            return !stale && generation == ShaderPacks.generation && atlas == GameTextures.blocks()
                 && dimensionId.equals(currentDimension())
                 && distant == GraphicsProfiles.expectsDistantTerrain(Minecraft.getInstance());
         }
@@ -1709,14 +1695,14 @@ public final class ShaderPacks {
         private static void setGroup(RenderPipeline.Builder builder, List<Optional<BlendFunction>> blends,
                 GpuFormat[] formats, int[] masks, Optional<BlendFunction> group) {
             for (int i = 0; i < blends.size(); i++) {
-                builder.withColorTargetState(i, new ColorTargetState(group, formats[i],
+                builder.withColorTargetState(i, GamePipelines.target(group, formats[i],
                     blends.get(i).equals(group) ? masks[i] : ColorTargetState.WRITE_NONE));
             }
         }
 
         /** Builds one more pipeline for each further blend group; see {@link Pass}. */
         private List<CompiledRenderPipeline> extraPipelines(String program, RenderPipeline.Builder builder,
-                List<Optional<BlendFunction>> blends, GpuFormat[] formats, int[] masks,
+                List<Optional<BlendFunction>> blends, GpuFormat depthFormat, GpuFormat[] formats, int[] masks,
                 List<Optional<BlendFunction>> others) {
             var extra = new ArrayList<CompiledRenderPipeline>();
             if (others.isEmpty()) {
@@ -1736,7 +1722,7 @@ public final class ShaderPacks {
             }
             for (var group : others) {
                 setGroup(builder, blends, formats, masks, group);
-                var compiled = job.compile(builder.build());
+                var compiled = job.compile(builder.build(), depthFormat, formats);
                 if (compiled == null) {
                     throw new IllegalStateException(program + " did not compile, see the log");
                 }
@@ -2018,10 +2004,10 @@ public final class ShaderPacks {
         }
 
         private void buildShadow() {
-            var terrain = RenderPipelines.SOLID_TERRAIN_MULTIDRAW;
-            var layout = BindGroupLayout.builder()
+            var terrain = GamePipelines.terrain();
+            var layout = TerrainVertices.addTo(BindGroupLayout.builder()
                 .withUniform("AmethystShadow", UniformType.UNIFORM_BUFFER)
-                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER))
                 .build();
             var builder = RenderPipeline.builder()
                 .withBindGroupLayout(BindGroupLayouts.GLOBALS)
@@ -2030,9 +2016,9 @@ public final class ShaderPacks {
                 .withVertexShader(SHADOW_SHADER)
                 .withFragmentShader(SHADOW_SHADER)
                 .withPrimitiveTopology(terrain.getPrimitiveTopology())
-                .withColorTargetState(0, new ColorTargetState(Optional.empty(), GpuFormat.R32_FLOAT,
+                .withColorTargetState(0, GamePipelines.target(Optional.empty(), GpuFormat.R32_FLOAT,
                     ColorTargetState.WRITE_ALL))
-                .withColorTargetState(1, new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM,
+                .withColorTargetState(1, GamePipelines.target(Optional.empty(), GpuFormat.RGBA8_UNORM,
                     ColorTargetState.WRITE_ALL))
                 .withDepthStencilState(new DepthStencilState(
                     CompareOp.LESS_THAN_OR_EQUAL, true))
@@ -2041,7 +2027,8 @@ public final class ShaderPacks {
             for (int i = 0; i < bindings.size(); i++) {
                 builder.withVertexBinding(i, bindings.get(i));
             }
-            shadowPipeline = RenderSystem.getCompiledPipelineNullable(builder.build());
+            shadowPipeline = GamePipelines.compiled(builder.build(), GpuFormat.D32_FLOAT, GpuFormat.R32_FLOAT,
+                GpuFormat.RGBA8_UNORM);
             if (shadowPipeline == null) {
                 throw new IllegalStateException("The shadow program did not compile, see the log");
             }
@@ -2158,8 +2145,7 @@ public final class ShaderPacks {
                 .withColorAttachment(shadowDepthView, Optional.of(new Vector4f(1.0F)))
                 .withColorAttachment(shadowColorView, Optional.of(new Vector4f(1.0F)))
                 .withDepthAttachment(shadowZView, OptionalDouble.of(1.0));
-            var atlas = Minecraft.getInstance().getTextureManager()
-                .getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+            var atlas = GameTextures.blocks();
             try (var pass = encoder.createRenderPass(descriptor.build())) {
                 pass.setPipeline(shadowPipeline);
                 RenderSystem.bindDefaultUniforms(pass);
@@ -2219,7 +2205,7 @@ public final class ShaderPacks {
                 }
             }
             var pipeline = builder.build();
-            var compiled = job.compile(pipeline);
+            var compiled = job.compile(pipeline, depthState == null ? null : GpuFormat.D32_FLOAT, formats);
             if (compiled == null) {
                 LoggerFactory.getLogger("Amethyst Renderer").error("Translated {} vertex shader:\n{}", program,
                     translated.vertex());
@@ -2231,14 +2217,14 @@ public final class ShaderPacks {
                 wantsShadow |= SHADOW_DEPTH.contains(sampler) || SHADOW_COLOR.contains(sampler);
             }
             return new Pass(program, pipeline, compiled, targets, translated.samplers(), translated.samplerTypes(),
-                extraPipelines(program, builder, blends, formats, masks, otherBlends));
+                extraPipelines(program, builder, blends, depthState == null ? null : GpuFormat.D32_FLOAT, formats,
+                    masks, otherBlends));
         }
 
         private void buildBlockIds(Map<String, Integer> ids, Map<String, List<PackBlockIds.Rule>> rules,
                 Map<Identifier, List<BlockState>> users) {
-            var texture = Minecraft.getInstance().getTextureManager()
-                .getTexture(TextureAtlas.LOCATION_BLOCKS);
-            if (!(texture instanceof TextureAtlas atlas)) {
+            var atlas = GameTextures.blockAtlas();
+            if (atlas == null) {
                 return;
             }
             try (var image = PackBlockIds.build(atlas, ids, rules, users)) {
@@ -2246,7 +2232,7 @@ public final class ShaderPacks {
                 blockIds = device.createTexture(() -> "Amethyst block ids", GpuTexture.USAGE_TEXTURE_BINDING
                     | GpuTexture.USAGE_COPY_DST, GpuFormat.RGBA8_UNORM, image.getWidth(), image.getHeight(), 1, 1);
                 blockIdsView = device.createTextureView(blockIds);
-                device.createCommandEncoder().writeToTexture(blockIds, image);
+                GameTextures.write(blockIds, image);
             }
         }
 
@@ -2269,7 +2255,7 @@ public final class ShaderPacks {
                 if (program.unsupportedSampler() != null) {
                     throw new IllegalStateException("it reads " + program.unsupportedSampler());
                 }
-                return compileTerrain(stage.name(), suffix, program, mode, kind == null ? null : EntityDraws.formatOf(kind));
+                return compileTerrain(stage.name(), suffix, program, mode, kind == null ? null : GamePipelines.of(kind));
             } catch (RuntimeException exception) {
                 job.propagateCancellation(exception);
                 LoggerFactory.getLogger("Amethyst Renderer").error("Shader pack {} program {} failed: {}", name,
@@ -2531,9 +2517,9 @@ public final class ShaderPacks {
                 layout.withUniform("AmethystFaces", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_UINT);
             }
             var terrainPipeline = vanilla != null ? vanilla
-                : mode == PackTranslator.Mode.WEATHER ? RenderPipelines.WEATHER
-                : entities ? RenderPipelines.ENTITY_SOLID
-                : RenderPipelines.SOLID_TERRAIN_MULTIDRAW;
+                : mode == PackTranslator.Mode.WEATHER ? GamePipelines.of(EntityDraws.Kind.WEATHER)
+                : entities ? GamePipelines.of(EntityDraws.Kind.OPAQUE)
+                : GamePipelines.terrain();
             // Only fragments at the depth the game already drew pass, so the terrain lands exactly where it is.
             var builder = RenderPipeline.builder()
                 .withBindGroupLayout(BindGroupLayouts.GLOBALS)
@@ -2610,7 +2596,7 @@ public final class ShaderPacks {
                 LoggerFactory.getLogger("Amethyst Renderer").info(
                     "Shader pack program {} uses independent water blending in one draw", program);
             }
-            var compiled = job.compile(pipeline);
+            var compiled = job.compile(pipeline, GpuFormat.D32_FLOAT, formats);
             if (compiled == null) {
                 LoggerFactory.getLogger("Amethyst Renderer").error("Translated {} vertex shader:\n{}", program,
                     translated.vertex());
@@ -2622,7 +2608,7 @@ public final class ShaderPacks {
                 wantsShadow |= SHADOW_DEPTH.contains(sampler) || SHADOW_COLOR.contains(sampler);
             }
             return new Pass(program + suffix, pipeline, compiled, targets, translated.samplers(), translated.samplerTypes(),
-                extraPipelines(program, builder, blends, formats, masks, otherBlends));
+                extraPipelines(program, builder, blends, GpuFormat.D32_FLOAT, formats, masks, otherBlends));
         }
 
         /** Whether a program for solid distant terrain writes the depth itself, as {@link #drawsDistant} needs. */
@@ -2694,6 +2680,10 @@ public final class ShaderPacks {
             }
         }
 
+        /** depthtex0, depthtex1, dhDepthTex0 and dhDepthTex1, which distant terrain writes its depth to. */
+        private static final GpuFormat[] DISTANT_DEPTHS = {GpuFormat.R32_FLOAT, GpuFormat.R32_FLOAT,
+            GpuFormat.R32_FLOAT, GpuFormat.R32_FLOAT};
+
         private static CompiledRenderPipeline opaqueDistantDepthPipeline() {
             var builder = RenderPipeline.builder()
                 .withBindGroupLayout(BindGroupLayout.builder().withUniform("AmethystDistantDepth", UniformType.UNIFORM_BUFFER)
@@ -2704,10 +2694,10 @@ public final class ShaderPacks {
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withCull(false);
             for (int i = 0; i < 4; i++) {
-                builder.withColorTargetState(i, new ColorTargetState(Optional.empty(), GpuFormat.R32_FLOAT,
+                builder.withColorTargetState(i, GamePipelines.target(Optional.empty(), GpuFormat.R32_FLOAT,
                     ColorTargetState.WRITE_ALL));
             }
-            return RenderSystem.getCompiledPipelineNullable(builder.build());
+            return GamePipelines.compiled(builder.build(), null, DISTANT_DEPTHS);
         }
 
         private CompiledRenderPipeline distantDepthPipeline() {
@@ -2729,10 +2719,10 @@ public final class ShaderPacks {
             for (int i = 0; i < 4; i++) {
                 // Clear faces only add to the depth that includes translucents: dhDepthTex0, or depthtex0.
                 boolean write = dhPrograms ? i == 2 : i == 0;
-                builder.withColorTargetState(i, new ColorTargetState(Optional.empty(), GpuFormat.R32_FLOAT,
+                builder.withColorTargetState(i, GamePipelines.target(Optional.empty(), GpuFormat.R32_FLOAT,
                     write ? ColorTargetState.WRITE_ALL : 0));
             }
-            return RenderSystem.getCompiledPipelineNullable(builder.build());
+            return GamePipelines.compiled(builder.build(), GpuFormat.D32_FLOAT, DISTANT_DEPTHS);
         }
 
         /** Draws Amethyst's distant terrain with the pack's terrain program, where the game drew it. */
@@ -2862,7 +2852,7 @@ public final class ShaderPacks {
                                 image.setPixel(x, y, 0xff000000 | random.nextInt());
                             }
                         }
-                        device.createCommandEncoder().writeToTexture(noise, image);
+                        GameTextures.write(noise, image);
                     }
                 }
                 white = device.createTexture(() -> "Amethyst white", GpuTexture.USAGE_TEXTURE_BINDING
@@ -2870,7 +2860,7 @@ public final class ShaderPacks {
                 whiteView = device.createTextureView(white);
                 try (var image = new NativeImage(1, 1, false)) {
                     image.setPixel(0, 0, 0xffffffff);
-                    device.createCommandEncoder().writeToTexture(white, image);
+                    GameTextures.write(white, image);
                 }
                 flatNormal = device.createTexture(() -> "Amethyst flat normal", GpuTexture.USAGE_TEXTURE_BINDING
                     | GpuTexture.USAGE_COPY_DST, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
@@ -2881,9 +2871,9 @@ public final class ShaderPacks {
                 try (var image = new NativeImage(1, 1, false)) {
                     // setPixel takes ARGB: a flat normal (0.5, 0.5, 1) pointing out of the surface, full height.
                     image.setPixel(0, 0, 0xff8080ff);
-                    device.createCommandEncoder().writeToTexture(flatNormal, image);
+                    GameTextures.write(flatNormal, image);
                     image.setPixel(0, 0, 0x00000000);
-                    device.createCommandEncoder().writeToTexture(black, image);
+                    GameTextures.write(black, image);
                 }
                 frame = device.createBuffer(() -> "Amethyst pack uniforms", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST,
                     PackUniforms.SIZE);
@@ -3209,7 +3199,7 @@ public final class ShaderPacks {
                 return;
             }
             var format = formatOf(index);
-            var pipeline = downsamplers.computeIfAbsent(format, key -> RenderSystem.getCompiledPipelineNullable(
+            var pipeline = downsamplers.computeIfAbsent(format, key -> GamePipelines.compiled(
                 RenderPipeline.builder()
                     .withBindGroupLayout(BindGroupLayout.builder()
                         .withUniform("Source", UniformType.COMBINED_IMAGE_SAMPLER).build())
@@ -3217,10 +3207,10 @@ public final class ShaderPacks {
                         "pipeline/pack_downsample_" + key.name().toLowerCase(Locale.ROOT)))
                     .withVertexShader(DOWNSAMPLE_SHADER)
                     .withFragmentShader(DOWNSAMPLE_SHADER)
-                    .withColorTargetState(new ColorTargetState(Optional.empty(), key, ColorTargetState.WRITE_ALL))
+                    .withColorTargetState(GamePipelines.target(Optional.empty(), key, ColorTargetState.WRITE_ALL))
                     .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                     .withCull(false)
-                    .build()));
+                    .build(), null, key));
             if (pipeline == null) {
                 return;
             }
@@ -3329,8 +3319,7 @@ public final class ShaderPacks {
                         filter = albedoSampler;
                     }
                 } else if (sampler.equals("gtexture") || sampler.equals("tex") || sampler.equals("texture")) {
-                    view = Minecraft.getInstance().getTextureManager()
-                        .getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+                    view = GameTextures.blocks();
                     filter = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST, true);
                 } else if (sampler.equals("lightmap")) {
                     view = Minecraft.getInstance().gameRenderer.levelLightmap();

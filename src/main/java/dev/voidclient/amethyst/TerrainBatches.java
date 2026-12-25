@@ -20,7 +20,6 @@ import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -30,8 +29,6 @@ import org.joml.Matrix4fc;
 /** Builds Vulkan indirect draw lists from the game's baked block geometry. */
 public final class TerrainBatches implements AutoCloseable {
     private static final ChunkSectionLayer[] LAYERS = ChunkSectionLayer.values();
-    private static final int[] STRIDES = Arrays.stream(LAYERS)
-        .mapToInt(layer -> layer.pipeline(false).getVertexFormatBinding(0).getVertexSize()).toArray();
 
     /** Read by the frame capture mod to explain slow frames. Render thread only. */
     private static long rebuilds;
@@ -43,7 +40,7 @@ public final class TerrainBatches implements AutoCloseable {
     private final TerrainDrawCache cache = new TerrainDrawCache();
     private final List<List<Batch>> batches = new ArrayList<>();
     private final ArrayList<CommandList> spareLists = new ArrayList<>();
-    private int[] instances = new int[1024 * TerrainDrawCache.INSTANCE_INTS];
+    private int[] instances = new int[1024 * TerrainVertices.INSTANCE_INTS];
     private EnumMap<ChunkSectionLayer, List<GpuMultiDrawIndexedIndirect>> draws;
     /** The batches of the level being drawn, for passes such as shader pack shadows that draw terrain again. */
     private static volatile TerrainBatches current;
@@ -94,7 +91,7 @@ public final class TerrainBatches implements AutoCloseable {
     public ChunkSectionsToRender prepare(SectionRenderDispatcher dispatcher,
             List<RenderSection> visible, ViewArea area, TextureManager textures, Matrix4fc transform,
             boolean preserveTranslucencyOrder, long fadeMillis, DirectionalTerrain.View view) {
-        var atlas = textures.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+        var atlas = GameTextures.blocks();
         var terrain = RenderSystem.getDynamicUniforms()
             .writeTerrainTransform(transform, atlas.getWidth(0), atlas.getHeight(0));
         long now = Util.getMillis();
@@ -159,6 +156,7 @@ public final class TerrainBatches implements AutoCloseable {
         recycleBatches();
         cache.begin(dispatcher, visible.size(), preserveTranslucencyOrder, fadeMillis, view);
         int instanceCount = 0;
+        int sections = 0;
         // Worker threads may replace meshes at any time, but only free their allocations while holding this lock.
         dispatcher.lock();
         try {
@@ -171,6 +169,7 @@ public final class TerrainBatches implements AutoCloseable {
                     terrainMesh.amethyst$track();
                 }
                 int instance = -1;
+                int firstInstance = instanceCount;
                 float visibility = 1.0F;
                 int culled = 0;
                 for (var layer : LAYERS) {
@@ -179,13 +178,15 @@ public final class TerrainBatches implements AutoCloseable {
                     if (slot == null || slot == TerrainMesh.Slot.EMPTY) {
                         continue;
                     }
-                    if (instance < 0) {
-                        instance = instanceCount++;
+                    if (instance < 0 || TerrainVertices.INSTANCE_PER_LAYER) {
                         var origin = section.getRenderOrigin();
-                        visibility = section.getVisibility(now, fadeMillis);
-                        putInstance(instance, origin.getX(), origin.getY(), origin.getZ(), visibility);
-                        culled = view == null ? 0
-                            : view.culledFaces(origin.getX() >> 4, origin.getY() >> 4, origin.getZ() >> 4);
+                        if (instance < 0) {
+                            visibility = section.getVisibility(now, fadeMillis);
+                            culled = view == null ? 0
+                                : view.culledFaces(origin.getX() >> 4, origin.getY() >> 4, origin.getZ() >> 4);
+                        }
+                        instance = instanceCount++;
+                        putInstance(instance, origin.getX(), origin.getY(), origin.getZ(), visibility, slot);
                     }
                     var commands = selectBatch(batches.get(layer.ordinal()),
                         layer.translucent() && preserveTranslucencyOrder, slot.vertices(), slot.indices(),
@@ -193,21 +194,22 @@ public final class TerrainBatches implements AutoCloseable {
                     int skip = culled & slot.faceMask();
                     if (skip != 0) {
                         largestSharedIndexCount = Math.max(largestSharedIndexCount,
-                            commands.addVisibleRanges(slot.ranges(), skip, slot.baseVertex(), instance));
+                            commands.addVisibleRanges(slot.ranges(), skip, TerrainVertices.baseVertex(slot), instance));
                     } else {
-                        commands.add(slot.indexCount(), slot.firstIndex(), slot.baseVertex(), instance);
+                        commands.add(slot.indexCount(), slot.firstIndex(), TerrainVertices.baseVertex(slot), instance);
                         if (slot.indices() == null) {
                             largestSharedIndexCount = Math.max(largestSharedIndexCount, slot.indexCount());
                         }
                     }
                 }
-                cache.record(i, section, position, mesh, instance, visibility);
+                if (instanceCount > firstInstance) sections++;
+                cache.record(i, section, position, mesh, firstInstance, instanceCount - firstInstance, visibility);
             }
         } finally {
             dispatcher.unlock();
         }
         upload(instanceCount, preserveTranslucencyOrder);
-        if (current == this) lastSections = instanceCount;
+        if (current == this) lastSections = sections;
         if (largestSharedIndexCount > 0) {
             RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).requestIndexCount(largestSharedIndexCount);
         }
@@ -222,7 +224,7 @@ public final class TerrainBatches implements AutoCloseable {
         }
         if (current == this) lastCommands = commandCount;
         var staging = cache.stage(instanceCount, commandCount);
-        staging.put(instances, 0, instanceCount * TerrainDrawCache.INSTANCE_INTS);
+        staging.put(instances, 0, instanceCount * TerrainVertices.INSTANCE_INTS);
         for (var layer : LAYERS) {
             boolean reversed = layer.translucent() && preserveTranslucencyOrder;
             var layerBatches = batches.get(layer.ordinal());
@@ -299,7 +301,7 @@ public final class TerrainBatches implements AutoCloseable {
         int[] ranges = custom || terrainMesh == null ? null : terrainMesh.amethyst$ranges(layer);
         var slot = new TerrainMesh.Slot(slice.vertexBuffer(), custom ? slice.indexBuffer() : null,
             custom ? Math.toIntExact(slice.indexBufferOffset() / draw.indexType().bytes) : 0,
-            Math.toIntExact(slice.vertexBufferOffset() / STRIDES[layer.ordinal()]), draw.indexCount(),
+            Math.toIntExact(slice.vertexBufferOffset() / TerrainVertices.unit(layer)), draw.indexCount(),
             custom ? draw.indexType() : null, ranges, CommandList.faceMask(ranges));
         if (terrainMesh != null) {
             terrainMesh.amethyst$setSlot(layer, slot);
@@ -323,8 +325,8 @@ public final class TerrainBatches implements AutoCloseable {
         return batch;
     }
 
-    private void putInstance(int instance, int x, int y, int z, float visibility) {
-        int offset = instance * TerrainDrawCache.INSTANCE_INTS;
+    private void putInstance(int instance, int x, int y, int z, float visibility, TerrainMesh.Slot slot) {
+        int offset = instance * TerrainVertices.INSTANCE_INTS;
         if (offset == instances.length) {
             instances = Arrays.copyOf(instances, instances.length * 2);
         }
@@ -332,6 +334,7 @@ public final class TerrainBatches implements AutoCloseable {
         instances[offset + 1] = y;
         instances[offset + 2] = z;
         instances[offset + 3] = Float.floatToRawIntBits(visibility);
+        TerrainVertices.putSource(instances, offset, slot);
     }
 
     private void recycleBatches() {
@@ -385,7 +388,7 @@ public final class TerrainBatches implements AutoCloseable {
             if (batches.cache.instances().buffer().isClosed()) {
                 return drew;
             }
-            pass.setVertexBuffer(1, batches.cache.instances());
+            TerrainVertices.bindInstances(pass, batches.cache.instances());
             for (var draw : list) {
                 // A section buffer can grow, and its old buffer be freed, after the game drew this frame's terrain
                 // and before a pack draws it again (for its shadow map, say): those draws wait for the next frame.
@@ -394,7 +397,7 @@ public final class TerrainBatches implements AutoCloseable {
                         || draw.indirectCommandBuffer().buffer().isClosed()) {
                     continue;
                 }
-                pass.setVertexBuffer(0, draw.vertexBuffer());
+                TerrainVertices.bindVertices(pass, draw.vertexBuffer());
                 if (draw.indexBuffer() == null) {
                     pass.setIndexBuffer(sequential.getBuffer(), sequential.type());
                 } else {

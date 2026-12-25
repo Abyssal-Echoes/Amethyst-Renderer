@@ -9,7 +9,6 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.voidclient.amethyst.mixin.AvatarRendererAccessor;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
@@ -55,10 +54,10 @@ final class PlayerShadow implements AutoCloseable {
             encoder.writeToBuffer(vertices.slice(0, data.remaining()), data);
             int count = mesh.drawState().indexCount();
             var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-            var texture = Minecraft.getInstance().getTextureManager().getTexture(renderer.getTextureLocation(state));
+            var texture = GameTextures.get(renderer.getTextureLocation(state));
             return new EntityDraws.Draw(EntityDraws.Kind.OPAQUE,
                 RenderSystem.getDynamicUniforms().writeTransform(camera.viewRotationMatrix),
-                RenderSystem.getProjectionMatrixBuffer(), texture.getTextureView(), texture.getSampler(), vertices,
+                RenderSystem.getProjectionMatrixBuffer(), GameTextures.view(texture), GameTextures.sampler(texture), vertices,
                 indices.getBuffer(count), indices.type(), count, 0, 0, entityId, -1, -1, EntityDraws.STAGE_ENTITIES);
         }
     }

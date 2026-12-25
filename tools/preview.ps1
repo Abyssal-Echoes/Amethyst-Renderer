@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Starts Minecraft 26.3 with the newest Amethyst build, to look at it by hand.
+Starts Minecraft with the newest Amethyst build, to look at it by hand.
 
 .DESCRIPTION
 Uses the libraries of the standard launcher directory, like benchmark.ps1, but without the frame capture
@@ -22,6 +22,7 @@ pwsh -File tools/preview.ps1 -Java 'C:/Program Files/Microsoft/jdk-25.0.3.9-hots
 #>
 param(
     [Parameter(Mandatory)][string]$Java,
+    [string]$GameVersion = '26.3',
     [string]$World,
     [string]$AmethystJar,
     [string]$Config,
@@ -42,7 +43,29 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $minecraft = Join-Path $env:APPDATA '.minecraft'
-$game = Get-Content -Raw -LiteralPath (Join-Path $minecraft 'versions/26.3/26.3.json') | ConvertFrom-Json
+# From the launcher's folder, or as Gradle downloaded it to build for that version.
+$loom = Join-Path $HOME '.gradle/caches/fabric-loom'
+$gameJson = @("$minecraft/versions/$GameVersion/$GameVersion.json", "$loom/$GameVersion/mojang_minecraft_info.json") |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$gameJar = @("$minecraft/versions/$GameVersion/$GameVersion.jar", "$loom/$GameVersion/minecraft-client.jar") |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $gameJson -or -not $gameJar) { throw "Minecraft $GameVersion is not on this computer." }
+$game = Get-Content -Raw -LiteralPath $gameJson | ConvertFrom-Json
+$assets = Join-Path $minecraft 'assets'
+$assetIndex = $game.assetIndex.id
+if (-not (Test-Path -LiteralPath "$assets/indexes/$assetIndex.json")) {
+    $assets = Join-Path $loom 'assets'
+    $assetIndex = "$GameVersion-$assetIndex"
+}
+function Find-Library([string]$Name, [string]$Path) {
+    $installed = Join-Path "$minecraft/libraries" $Path
+    if (Test-Path -LiteralPath $installed) { return $installed }
+    $group, $artifact, $version, $null = $Name.Split(':')
+    $cached = Get-ChildItem "$HOME/.gradle/caches/modules-2/files-2.1/$group/$artifact/$version/*/$(Split-Path -Leaf $Path)" -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if (-not $cached) { throw "Missing library $Name" }
+    $cached.FullName
+}
 $fabric = Get-Content -Raw -LiteralPath (Join-Path $minecraft 'versions/fabric-loader-0.20.1-26.3/fabric-loader-0.20.1-26.3.json') | ConvertFrom-Json
 $run = Join-Path $project ("build/preview/{0}" -f [guid]::NewGuid().ToString('N'))
 $mods = Join-Path $run 'mods'
@@ -58,7 +81,7 @@ if ($env:AMETHYST_TEST_PACK) {
 $mod = if ($AmethystJar) {
     Get-Item -LiteralPath $AmethystJar
 } else {
-    Get-ChildItem (Join-Path $project 'build/libs') -Filter 'amethyst-renderer-*.jar' |
+    Get-ChildItem (Join-Path $project 'build/libs') -Filter "amethyst-renderer-*+$GameVersion.jar" |
         Where-Object Name -NotMatch '-(sources|frame-capture|dev-tools)\.jar$' |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
 }
@@ -102,7 +125,7 @@ $given = @($Options | ForEach-Object { ($_ -split ':', 2)[0] })
 $libraries = [System.Collections.Generic.List[string]]::new()
 foreach ($lib in $fabric.libraries) {
     $group, $artifact, $version = $lib.name.Split(':')
-    $libraries.Add((Join-Path (Join-Path $minecraft 'libraries') ('{0}/{1}/{2}/{1}-{2}.jar' -f $group.Replace('.', '/'), $artifact, $version)))
+    $libraries.Add((Find-Library $lib.name ('{0}/{1}/{2}/{1}-{2}.jar' -f $group.Replace('.', '/'), $artifact, $version)))
 }
 foreach ($lib in $game.libraries) {
     $allowed = -not $lib.rules
@@ -112,10 +135,10 @@ foreach ($lib in $game.libraries) {
         $allowed = $rule.action -eq 'allow'
     }
     if ($allowed -and $lib.downloads.artifact.path) {
-        $libraries.Add((Join-Path (Join-Path $minecraft 'libraries') $lib.downloads.artifact.path))
+        $libraries.Add((Find-Library $lib.name $lib.downloads.artifact.path))
     }
 }
-$libraries.Add((Join-Path $minecraft 'versions/26.3/26.3.jar'))
+$libraries.Add($gameJar)
 
 $arguments = @(
     '-Xmx4G',
@@ -126,10 +149,10 @@ $arguments = @(
     '-cp', ($libraries -join ';'),
     $fabric.mainClass,
     '--username', $Username,
-    '--version', '26.3',
+    '--version', $GameVersion,
     '--gameDir', $run,
-    '--assetsDir', (Join-Path $minecraft 'assets'),
-    '--assetIndex', $game.assetIndex.id,
+    '--assetsDir', $assets,
+    '--assetIndex', $assetIndex,
     '--accessToken', '0',
     '--graphicsBackend', $GraphicsApi,
     '--width', "$Width", '--height', "$Height"

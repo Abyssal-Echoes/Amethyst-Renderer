@@ -215,7 +215,7 @@ final class GenerationBenchmark {
                         counts.merge(id, 1, Integer::sum);
                     }
                     for (int i = 0; i < 64; i++) {
-                        var biome = section.getNoiseBiome(i & 3, i >> 4, (i >> 2) & 3);
+                        var biome = GameWorldgen.biome(section, i & 3, i >> 4, (i >> 2) & 3);
                         chunkBiomes = mix(chunkBiomes + biome.unwrapKey().map(key -> key.identifier().hashCode()).orElse(0));
                     }
                 }

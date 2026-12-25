@@ -46,7 +46,7 @@ final class WaterBlendPipeline extends RenderPipeline {
     static ColorTargetState[] targets(List<Optional<BlendFunction>> blends, GpuFormat[] formats, int[] masks) {
         var states = new ColorTargetState[blends.size()];
         for (int i = 0; i < states.length; i++) {
-            states[i] = new ColorTargetState(blends.get(i), formats[i], masks[i]);
+            states[i] = GamePipelines.target(blends.get(i), formats[i], masks[i]);
         }
         return states;
     }

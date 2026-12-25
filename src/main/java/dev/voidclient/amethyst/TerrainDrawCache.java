@@ -19,8 +19,7 @@ import org.lwjgl.system.MemoryUtil;
  * after each render pass and each copy, so earlier frames finish reading before the data changes.
  */
 final class TerrainDrawCache implements AutoCloseable {
-    /** Matches the game's {@code ChunkSectionInfo}: three ints and a float. */
-    static final int INSTANCE_INTS = 4;
+    private static final int INSTANCE_INTS = TerrainVertices.INSTANCE_INTS;
     private static final int INSTANCE_BYTES = INSTANCE_INTS * Integer.BYTES;
     private static final int MIN_BUFFER_BYTES = 256 * 1024;
 
@@ -34,6 +33,7 @@ final class TerrainDrawCache implements AutoCloseable {
     private long[] positions = new long[0];
     private float[] visibility = new float[0];
     private int[] instanceIndex = new int[0];
+    private int[] instances = new int[0];
     private int[] fading = new int[0];
     private int fadeCount;
     private long lastFadeUpdate;
@@ -80,9 +80,12 @@ final class TerrainDrawCache implements AutoCloseable {
                 if (value != visibility[i]) {
                     int instance = instanceIndex[i];
                     visibility[i] = value;
-                    staging.put(instance * INSTANCE_INTS + 3, Float.floatToRawIntBits(value));
+                    int end = instance + instances[i];
+                    for (int at = instance; at < end; at++) {
+                        staging.put(at * INSTANCE_INTS + 3, Float.floatToRawIntBits(value));
+                    }
                     first = Math.min(first, instance);
-                    last = Math.max(last, instance);
+                    last = Math.max(last, end - 1);
                 }
             }
             if (last >= first) {
@@ -103,6 +106,7 @@ final class TerrainDrawCache implements AutoCloseable {
             positions = new long[capacity];
             visibility = new float[capacity];
             instanceIndex = new int[capacity];
+            instances = new int[capacity];
             fading = new int[capacity];
         } else if (count > size) {
             Arrays.fill(sections, size, count, null);
@@ -117,14 +121,16 @@ final class TerrainDrawCache implements AutoCloseable {
         revision = uploadRevision;
     }
 
-    /** Records one visible section. {@code instance} is -1 when it has nothing to draw. */
-    void record(int index, RenderSection section, long position, SectionMesh mesh, int instance, float visibility) {
+    /** Records one visible section and its entries in the instance buffer: none when it has nothing to draw. */
+    void record(int index, RenderSection section, long position, SectionMesh mesh, int instance, int instances,
+            float visibility) {
         sections[index] = section;
         positions[index] = position;
         meshes[index] = mesh;
-        if (instance >= 0 && visibility < 1.0F) {
+        if (instances > 0 && visibility < 1.0F) {
             fading[fadeCount++] = index;
             instanceIndex[index] = instance;
+            this.instances[index] = instances;
             this.visibility[index] = visibility;
         }
     }

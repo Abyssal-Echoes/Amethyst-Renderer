@@ -309,7 +309,7 @@ final class FarWorld implements AutoCloseable {
 
     void draw(RenderPass pass, GpuBufferSlice projection, GpuBufferSlice fog) {
         if (visible.isEmpty() || pipelineFailed) return;
-        var pipeline = RenderSystem.getCompiledPipelineNullable(HorizonPipeline.FAR_PIPELINE);
+        var pipeline = GamePipelines.compiled(HorizonPipeline.FAR_PIPELINE, pass);
         if (pipeline == null) {
             pipelineFailed = true;
             LoggerFactory.getLogger("Amethyst Renderer").warn("The far terrain pipeline is unavailable");

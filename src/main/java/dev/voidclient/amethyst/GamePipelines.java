@@ -1,0 +1,92 @@
+package dev.voidclient.amethyst;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import net.minecraft.util.Util;
+
+/** The game's render pipelines and how they are compiled, which differs between game versions. */
+public final class GamePipelines {
+    private GamePipelines() {}
+
+    static ColorTargetState target(Optional<BlendFunction> blend, GpuFormat format, int writeMask) {
+        return new ColorTargetState(blend, format, writeMask);
+    }
+
+    /** The compiled pipeline for a pass that is open, or null when it did not compile. */
+    public static CompiledRenderPipeline compiled(RenderPipeline pipeline, RenderPass pass) {
+        return RenderSystem.getCompiledPipelineNullable(pipeline);
+    }
+
+    /** The compiled pipeline for passes with these attachments, or null; {@code depth} is null without a depth buffer. */
+    static CompiledRenderPipeline compiled(RenderPipeline pipeline, GpuFormat depth, GpuFormat... colors) {
+        return RenderSystem.getCompiledPipelineNullable(pipeline);
+    }
+
+    /** Starts compiling a pipeline for passes with these attachments. */
+    static CompletableFuture<CompiledRenderPipeline.Pending> compile(RenderPipeline pipeline, ShaderSource source,
+            GpuFormat depth, GpuFormat... colors) {
+        return RenderSystem.getDevice().compilePipeline(pipeline, source, Util.backgroundExecutor());
+    }
+
+    /** Opens a pass that draws over all of one picture. */
+    public static RenderPass drawInto(Supplier<String> label, GpuTextureView picture) {
+        return RenderSystem.getDevice().createCommandEncoder().createRenderPass(label, picture, Optional.empty());
+    }
+
+    /** The pipeline of solid terrain, with the vertex layout {@link TerrainBatches} draws. */
+    public static RenderPipeline terrain() {
+        return RenderPipelines.SOLID_TERRAIN_MULTIDRAW;
+    }
+
+    /** The game pipeline whose vertex layout a kind of draw has. */
+    static RenderPipeline of(EntityDraws.Kind kind) {
+        return switch (kind) {
+            case WEATHER -> RenderPipelines.WEATHER;
+            case PARTICLE -> RenderPipelines.OPAQUE_PARTICLE;
+            case PARTICLE_TRANSLUCENT -> RenderPipelines.TRANSLUCENT_PARTICLE;
+            case CELESTIAL -> RenderPipelines.CELESTIAL;
+            case BEACON -> RenderPipelines.BEACON_BEAM_OPAQUE;
+            case BEACON_TRANSLUCENT -> RenderPipelines.BEACON_BEAM_TRANSLUCENT;
+            case GLINT -> RenderPipelines.GLINT;
+            case EYES -> RenderPipelines.EYES;
+            case CLOUDS -> RenderPipelines.CLOUDS;
+            case DAMAGED -> RenderPipelines.CRUMBLING;
+            // Outlines are partly see-through; opaque lines blend the same.
+            case LINES -> RenderPipelines.LINES_TRANSLUCENT;
+            case TRANSLUCENT -> RenderPipelines.ENTITY_TRANSLUCENT;
+            default -> RenderPipelines.ENTITY_SOLID;
+        };
+    }
+
+    /** The name of a game pipeline, by which {@link EntityDraws} tells what it draws. */
+    static String name(RenderPipeline pipeline) {
+        return pipeline.getLocation().getPath();
+    }
+
+    /** Whether a render type draws with this pipeline into the game's own image, not into its blending passes. */
+    static boolean drawsMain(PreparedRenderType type, RenderPipeline pipeline) {
+        return pipeline == type.pipeline();
+    }
+
+    /** Limits the pass to the part of the screen a render type draws in. */
+    static void scissor(RenderPass pass, PreparedRenderType type) {
+        var scissor = type.scissorState();
+        if (scissor.enabled()) {
+            pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
+        } else {
+            pass.disableScissor();
+        }
+    }
+}

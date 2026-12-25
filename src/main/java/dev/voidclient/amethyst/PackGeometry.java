@@ -3,7 +3,7 @@ package dev.voidclient.amethyst;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.vulkan.VK10.*;
 
-import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
+import com.mojang.renderpearl.backend.api.BackendRenderPipeline.CreateInfo;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -63,11 +63,13 @@ public final class PackGeometry {
 
     /** The stages of set 0's bindings: the geometry stage reads them too where the GPU has one. */
     public static int stageFlags(VulkanDevice device, int flags) {
-        return PackStorage.hasFeature(device, "geometryShader") ? flags | VK_SHADER_STAGE_GEOMETRY_BIT : flags;
+        // What only fragment programs may read, such as input attachments, stays theirs.
+        return (flags & VK_SHADER_STAGE_VERTEX_BIT) != 0 && PackStorage.hasFeature(device, "geometryShader")
+            ? flags | VK_SHADER_STAGE_GEOMETRY_BIT : flags;
     }
 
     /** The pipeline's stages, with its geometry program added when it has one. */
-    public static VkPipelineShaderStageCreateInfo.Buffer stages(VulkanDevice device, BackendRenderPipeline.CreateInfo info,
+    public static VkPipelineShaderStageCreateInfo.Buffer stages(VulkanDevice device, CreateInfo info,
             VkPipelineShaderStageCreateInfo.Buffer stages) {
         if (SOURCES.isEmpty()) {
             return stages;
@@ -105,7 +107,7 @@ public final class PackGeometry {
         return out;
     }
 
-    private static long module(VulkanDevice device, String key, String source, BackendRenderPipeline.CreateInfo info) {
+    private static long module(VulkanDevice device, String key, String source, CreateInfo info) {
         Long made = MODULES.get(key + "#" + info.name());
         if (made != null) {
             return made;
