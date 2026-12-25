@@ -1,5 +1,6 @@
 package dev.voidclient.amethyst.worldgen;
 
+import dev.voidclient.amethyst.GameWorldgen;
 import net.minecraft.SharedConstants;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.levelgen.densityfunction.DensityBuffer;
@@ -71,7 +72,8 @@ public final class NoiseVolume {
             y.distance[i] = smear == null ? (float) f : (float) (f - smear.amethyst$fudge(raw, f));
         }
 
-        int start = 0;
+        int stepX = GameWorldgen.VOLUME_Z_FIRST ? volume.sizeZ() * height : height;
+        int stepZ = GameWorldgen.VOLUME_Z_FIRST ? height : volume.sizeX() * height;
         for (int iz = 0; iz < volume.sizeZ(); iz++) {
             double z = noise.amethyst$wrap(volume.blockZ(iz) * horizontalScale) + oz;
             int cz = Mth.floor(z);
@@ -81,8 +83,7 @@ public final class NoiseVolume {
                 double x = noise.amethyst$wrap(volume.blockX(ix) * horizontalScale) + ox;
                 int cx = Mth.floor(x);
                 float dx = (float) (x - cx);
-                column(output, start, y, height, cx, cz, dx, dz, Mth.smoothstep(dx), wz, amplitude);
-                start += height;
+                column(output, ix * stepX + iz * stepZ, y, height, cx, cz, dx, dz, Mth.smoothstep(dx), wz, amplitude);
             }
         }
     }

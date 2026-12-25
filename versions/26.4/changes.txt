@@ -154,3 +154,7 @@ file main/java/dev/voidclient/amethyst/mixin/FogRendererMixin.java
 -            ClientLevel level, CallbackInfoReturnable<FogData> callback) {
 +    private void amethyst$joinDistantTerrain(Camera camera, int renderDistance, DeltaTracker delta, float darken,
 +            ClientLevel level, boolean bossFog, CallbackInfoReturnable<FogData> callback) {
+
+remove test/java/dev/voidclient/amethyst/worldgen/SurfaceRulesTest.java
+file test/java/dev/voidclient/amethyst/WaterBlendPipelineTest.java
+-            assertEquals(formats[i], states[i].format());

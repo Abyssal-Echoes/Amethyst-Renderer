@@ -33,6 +33,9 @@ import net.minecraft.world.level.levelgen.densityfunction.DensitySamplerSet;
 
 /** The game's world generator and biomes, whose steps differ between game versions. */
 public final class GameWorldgen {
+    /** Whether the columns of a density volume go along Z first, then X; otherwise along X first. */
+    public static final boolean VOLUME_Z_FIRST = false;
+
     private GameWorldgen() {}
 
     /** One step that gives chunks their biomes, for all chunks no farther than {@code reach} from the wanted ones. */
