@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.33
+
+- Minecraft 26.4 is supported. There is a jar for each game version; its name ends in the version.
+- In 26.4 the game fills and paints new chunks its own way. Amethyst still lights and decorates them on several cores.
+
+
 ## 0.1.0-alpha.32
 
 ### Distant terrain

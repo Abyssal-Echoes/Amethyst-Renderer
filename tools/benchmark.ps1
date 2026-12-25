@@ -65,7 +65,7 @@ if ($Renderer -eq 'Amethyst') {
     $mod = if ($AmethystJar) {
         Get-Item -LiteralPath $AmethystJar
     } else {
-        Get-ChildItem $artifacts -Filter 'amethyst-renderer-*.jar' |
+        Get-ChildItem $artifacts -Filter 'amethyst-renderer-*+26.3.jar' |
             Where-Object Name -NotMatch '-(sources|frame-capture|dev-tools)\.jar$' |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
     }

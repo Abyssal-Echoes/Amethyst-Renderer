@@ -518,7 +518,7 @@ if ($PlanOnly) {
 $runner = if ($RunnerScript) { (Resolve-Path -LiteralPath $RunnerScript).Path } else { Join-Path $PSScriptRoot 'benchmark.ps1' }
 $libs = Join-Path $project 'build/libs'
 if (-not $AmethystJar) {
-    $newest = Get-ChildItem $libs -Filter 'amethyst-renderer-*.jar' |
+    $newest = Get-ChildItem $libs -Filter 'amethyst-renderer-*+26.3.jar' |
         Where-Object Name -NotMatch '-(sources|frame-capture|dev-tools)\.jar$' |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $newest) { throw 'Run gradlew build or supply -AmethystJar.' }
