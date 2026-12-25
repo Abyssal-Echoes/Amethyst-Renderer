@@ -1,0 +1,46 @@
+Amethyst Renderer
+Copyright (C) 2026 Abyssal Echoes
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Lesser General Public License, version 3 only, as
+published by the Free Software Foundation (SPDX: LGPL-3.0-only).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
+
+The GNU Lesser General Public License is in COPYING.LESSER. It builds on the GNU
+General Public License, which is in COPYING.
+
+
+Additional permission under GNU GPL version 3 section 7
+
+If you modify this Program, or any covered work, by linking or combining it
+with any of the following (or a modified version of them that keeps its own
+license), containing parts covered by the terms of their own licenses, the
+licensors of this Program grant you additional permission to convey the
+resulting work:
+
+  - the NVIDIA DLSS SDK, including its runtime libraries (nvngx_dlss.dll,
+    nvngx_dlssg.dll) and the NGX static library linked into dlss_bridge.dll;
+  - the Intel XeSS SDK, including its runtime library (libxess.dll);
+  - the AMD FidelityFX SDK, including its runtime library
+    (amd_fidelityfx_vk.dll);
+  - Minecraft and the libraries it ships with.
+
+The licenses of those components are not changed by this license, and this
+license does not apply to them. Corresponding Source for a non-source form of
+such a combination need not include the source code of those components.
+
+
+Third-party parts
+
+- The upscaling integration (src/main/java/dev/voidclient/upscale and
+  src/native/windows) was adapted from MCUpscaler v0.2.0a,
+  Copyright (c) 2026 The MCUpscaler contributors, under the MIT license. That
+  license and notice are in src/main/resources/amethyst/licenses/MCUpscaler-MIT.txt
+  and must be kept with any copy.
+- The bundled NVIDIA, Intel and AMD libraries, and the Vulkan headers
+  (Apache-2.0) used to build the native bridge, keep their own licenses. Their
+  texts and notices are in src/main/resources/amethyst/licenses/ and in the
+  mod JAR under amethyst/licenses/.

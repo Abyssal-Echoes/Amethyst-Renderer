@@ -1,0 +1,66 @@
+name: Bug report
+description: Something crashes, looks wrong or runs badly
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you see, and what you expected instead. Screenshots or a short video help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      placeholder: |
+        1. Open a world with ...
+        2. Turn on ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Amethyst version
+      placeholder: 0.1.0-alpha.32
+    validations:
+      required: true
+  - type: input
+    id: minecraft
+    attributes:
+      label: Minecraft and Fabric Loader version
+      placeholder: Minecraft 26.3, Fabric Loader 0.20.1
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver version
+      description: F3 shows both on the right.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+    validations:
+      required: true
+  - type: input
+    id: pack
+    attributes:
+      label: Shader pack
+      description: Its name and version, or "none".
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings and other mods
+      description: Distant terrain radius, upscaling, and the other mods you have.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        Attach logs/latest.log, and the crash report if there is one. A log can hold your user name, folder names and the
+        addresses of servers, so look through it first: everyone can read this page.

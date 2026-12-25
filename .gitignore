@@ -1,0 +1,30 @@
+# Gradle and build output (test runs, previews, recordings and jars live under build/)
+/.gradle/
+/build/
+/out/
+/bin/
+
+# Game runs and their logs
+/run/
+/run-*/
+/logs/
+*.raw
+
+# Local backups
+/backups/
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS files
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Pages that branding/src/build.py renders its images from
+/branding/html/
