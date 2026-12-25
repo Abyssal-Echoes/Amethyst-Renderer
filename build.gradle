@@ -12,6 +12,11 @@ group = 'dev.voidclient'
 // The game version to build for: ./gradlew build -Pminecraft=26.4
 def sourceVersion = '26.3'
 def minecraftVersion = providers.gradleProperty('minecraft').getOrElse(sourceVersion)
+// A hotfix such as 26.4.1 builds from the same sources as 26.4.
+def sourcesVersion = minecraftVersion.tokenize('.').take(2).join('.')
+// The game versions one jar was tested with.
+def testedVersions = ['26.4': ['26.4', '26.4.1']].getOrDefault(sourcesVersion, [minecraftVersion])
+        .collect { "\"${it}\"" }.join(', ')
 
 version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.33') + '+' + minecraftVersion
 
@@ -46,7 +51,7 @@ sourceSets {
     }
 }
 
-if (minecraftVersion != sourceVersion) {
+if (sourcesVersion != sourceVersion) {
     apply from: 'gradle/versions.gradle'
     def folder = layout.buildDirectory.dir("versions/${minecraftVersion}").get().asFile
     sourceSets.each { set ->
@@ -56,10 +61,10 @@ if (minecraftVersion != sourceVersion) {
             def target = new File(folder, "${set.name}/${kind}")
             def prepare = tasks.register("prepare${set.name.capitalize()}${kind.capitalize()}") {
                 inputs.dir(source)
-                inputs.dir("versions/${minecraftVersion}")
+                inputs.dir("versions/${sourcesVersion}")
                 inputs.file('gradle/versions.gradle')
                 outputs.dir(target)
-                doLast { sourcesFor(minecraftVersion, source, target) }
+                doLast { sourcesFor(sourcesVersion, source, target) }
             }
             directories.setSrcDirs([files(target).builtBy(prepare)])
         }
@@ -87,7 +92,7 @@ java {
 }
 
 tasks.withType(ProcessResources).configureEach {
-    def values = [version: project.version, minecraft: minecraftVersion]
+    def values = [version: project.version, minecraft: testedVersions]
     inputs.properties(values)
     filesMatching('fabric.mod.json') {
         expand(values)
@@ -137,7 +142,7 @@ def serverJar = tasks.register('serverJar', Jar) {
         include 'amethyst.server.mixins.json', 'amethyst/menu-crystal.png'
     }
     from('src/server/resources') {
-        expand(version: project.version, minecraft: minecraftVersion)
+        expand(version: project.version, minecraft: testedVersions)
     }
     from(rootProject.file('LICENSE'))
     from(rootProject.file('COPYING'))

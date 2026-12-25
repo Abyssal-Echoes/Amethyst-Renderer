@@ -7,7 +7,8 @@
 ```
 
 This needs JDK 25, builds for Minecraft 26.3 and writes to `build/libs`. For another version of the game, name it:
-`./gradlew build -Pminecraft=26.4`.
+`./gradlew build -Pminecraft=26.4`. A hotfix such as 26.4.1 uses the same sources; `testedVersions` in `build.gradle`
+lists the game versions a jar accepts.
 
 | File | |
 | --- | --- |

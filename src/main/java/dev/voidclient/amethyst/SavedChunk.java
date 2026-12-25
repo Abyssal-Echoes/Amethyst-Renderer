@@ -17,7 +17,7 @@ final class SavedChunk {
 
     /** Returns null for a chunk that never finished generating: it has no final surface. */
     static ProtoChunk decode(ServerLevel level, ChunkPos position, CompoundTag tag) {
-        if (NbtUtils.getDataVersion(tag, -1) < SharedConstants.WORLD_VERSION) {
+        if (NbtUtils.getDataVersion(tag, -1) < SharedConstants.getCurrentVersion().dataVersion().version()) {
             tag = ((ChunkMapAccessor) level.getChunkSource().chunkMap).amethyst$upgradeChunkTag(tag);
         }
         var data = SerializableChunkData.parse(level, level.palettedContainerFactory(), tag);
