@@ -2,8 +2,10 @@
 
 # Amethyst Renderer
 
-A Vulkan renderer for Minecraft Java Edition 26.3, as a Fabric mod. It draws the terrain, the landscape out to the edge
+A Vulkan renderer for Minecraft Java Edition 26.x, as a Fabric mod. It draws the terrain, the landscape out to the edge
 of the world, Iris and OptiFine shader packs, and upscales with DLSS, FSR or XeSS, all in one mod.
+
+It is made for every 26.x version that has Vulkan (26.2 and later). Each release lists the versions it works with.
 
 It is in alpha: things change often and can break, so back up your worlds first.
 
@@ -19,7 +21,7 @@ It is in alpha: things change often and can break, so back up your worlds first.
 ## Install
 
 1. Install Fabric Loader 0.20.1 or later with Java 25. Fabric API is not needed.
-2. Put `amethyst-renderer-<version>.jar` in the `mods` folder.
+2. Put the `amethyst-renderer` jar for your Minecraft version in the `mods` folder.
 3. In Video Settings, set the graphics API to Vulkan and restart. With OpenGL the game's own renderer is used.
 
 It replaces Sodium, Iris, Distant Horizons, Voxy, C2ME and MCUpscaler and does not run beside them.
