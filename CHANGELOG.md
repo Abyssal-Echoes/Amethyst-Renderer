@@ -2,8 +2,11 @@
 
 ## 0.1.0-alpha.33
 
-- Minecraft 26.4 is supported. There is a jar for each game version; its name ends in the version.
+- Minecraft 26.2 and 26.4 are supported. There is a jar for each game version; its name ends in the version.
 - In 26.4 the game fills and paints new chunks its own way. Amethyst still lights and decorates them on several cores.
+- In 26.2 the ground of new chunks is also made the game's own way.
+- The faster texture sampling for terrain never switched on; it does now.
+- The world's icon could stay empty while upscaling was on.
 
 
 ## 0.1.0-alpha.32

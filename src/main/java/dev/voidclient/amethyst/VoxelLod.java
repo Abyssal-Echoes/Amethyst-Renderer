@@ -771,7 +771,7 @@ final class VoxelLod implements AutoCloseable {
     void prepareDraw(HorizonView view, double cameraX, double cameraY, double cameraZ, Matrix4fc rotation,
             Vector4f light, int minY) {
         visible.clear();
-        RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).requestIndexCount(INDEX_QUADS * 6);
+        GamePipelines.reserveQuads(INDEX_QUADS * 6);
         debugQuads = 0;
         hiddenUnits = 0;
         var view0 = GameTextures.blocks();
@@ -1078,8 +1078,8 @@ final class VoxelLod implements AutoCloseable {
         pass.setIndexBuffer(indexBuffer, indices.type());
         pass.setUniform("Projection", projection);
         pass.setUniform("Fog", fog);
-        pass.setUniform("Sampler0", blocks, nearest);
-        pass.setUniform("Sampler2", lightmap, linear);
+        GamePipelines.texture(pass, "Sampler0", blocks, nearest);
+        GamePipelines.texture(pass, "Sampler2", lightmap, linear);
         boolean anyClear = false;
         for (var unit : visible) {
             drawSolid(pass, unit, "Faces");
@@ -1096,8 +1096,8 @@ final class VoxelLod implements AutoCloseable {
         pass.setIndexBuffer(indexBuffer, indices.type());
         pass.setUniform("Projection", projection);
         pass.setUniform("Fog", fog);
-        pass.setUniform("Sampler0", blocks, nearest);
-        pass.setUniform("Sampler2", lightmap, linear);
+        GamePipelines.texture(pass, "Sampler0", blocks, nearest);
+        GamePipelines.texture(pass, "Sampler2", lightmap, linear);
         drawClear(pass, "Faces");
     }
 

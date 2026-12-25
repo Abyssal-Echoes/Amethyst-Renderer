@@ -2683,7 +2683,9 @@ final class PackTranslator {
                 // what the game drew; moved vertices, such as waving leaves or water, go from the pack's clip space
                 // to the game's.
                 out.append("    vec4 amethystExact = amethystExactClip;\n    vec4 amethystExpected = AMETHYST_PACK_PROJECTION"
-                    + " * (amethystF_gbufferModelView * vec4(amethystModel, 1.0));\n").append(PLACE_EXACTLY);
+                    + " * (amethystF_gbufferModelView * vec4(amethystModel, 1.0));\n")
+                    // The glint lies on what is already drawn and only passes at its exact depth, so it cannot be shifted.
+                    .append(mode == Mode.GLINT ? PLACE_EXACTLY.replace("#ifdef AMETHYST_DISTANT", "#if 1") : PLACE_EXACTLY);
             }
             if (!fragment && mode == Mode.LINE && !Pattern.compile("\\bgl_Vertex(ID|Index)\\b").matcher(body).find()) {
                 // Widened on screen as the game's line shader does, around where the pack put the line's end;

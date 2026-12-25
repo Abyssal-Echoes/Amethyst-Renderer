@@ -1,0 +1,265 @@
+This version generates terrain in cells with other classes: the faster noise, fill and surface rules do not apply.
+remove main/java/dev/voidclient/amethyst/mixin/MaterialSystemMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/MaterialRuleContextMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/AquiferMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/TerrainFillMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/PerlinVolumeMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/SmearedPerlinVolumeMixin.java
+remove main/java/dev/voidclient/amethyst/worldgen/NoiseVolume.java
+remove main/java/dev/voidclient/amethyst/worldgen/TerrainFill.java
+remove main/java/dev/voidclient/amethyst/worldgen/SurfaceRules.java
+remove main/java/dev/voidclient/amethyst/worldgen/SurfaceColumn.java
+file main/resources/amethyst.mixins.json
+-    "MaterialSystemMixin",
+-    "MaterialRuleContextMixin",
+-    "PerlinVolumeMixin",
+-    "SmearedPerlinVolumeMixin",
+-    "AquiferMixin",
+-    "TerrainFillMixin",
+
+Programs are compiled by Programs, which knows the storage set itself.
+remove main/java/dev/voidclient/amethyst/mixin/SPIRVModuleMixin.java
+file main/resources/amethyst.mixins.json
+-    "SPIRVModuleMixin",
++    "VulkanBindGroupLayoutMixin",
+
+file main/java/dev/voidclient/amethyst/PackStorage.java
+-        var features = ((VulkanDeviceAccessor) (Object) device).amethyst$enabledFeatures();
+-        if (features == null) {
+-            return false;
+-        }
+-        for (var feature : features.features()) {
+-            if (feature.name().equals(name)) {
+-                return true;
+-            }
+-        }
+-        return false;
++        return VulkanFeatureSets.enabled(name);
+
+-import dev.voidclient.amethyst.mixin.VulkanDeviceAccessor;
++import dev.voidclient.amethyst.mixin.VulkanDeviceAccessor;
++import dev.voidclient.upscale.features.VulkanFeatureSets;
+
+The game's uniform blocks have another order.
+file main/java/dev/voidclient/amethyst/PackTranslator.java
+-                    ivec3 amethystCameraBlockPos;
+-                    float amethystGlintAlpha;
+-                    vec3 amethystCameraOffset;
+-                    float amethystGameTime;
+-                    vec2 amethystScreenSize;
++                    ivec3 amethystCameraBlockPos;
++                    vec3 amethystCameraOffset;
++                    vec2 amethystScreenSize;
++                    float amethystGlintAlpha;
++                    float amethystGameTime;
+
+-                    mat4 amethystTextureMat;
+-                    vec4 amethystColorModulator;
+-                    vec3 amethystModelOffset;
++                    vec4 amethystColorModulator;
++                    vec3 amethystModelOffset;
++                    mat4 amethystTextureMat;
+file main/java/dev/voidclient/amethyst/ShaderPacks.java
+-                    : BindGroupLayouts.TERRAIN_INFO)
++                    : GamePipelines.TERRAIN_INFO)
+
+file main/java/dev/voidclient/amethyst/ForestLod.java
+-        texture(Tree.RED_POPLAR, Blocks.POPLAR_LOG, Blocks.RED_POPLAR_LEAVES);
+-        texture(Tree.ORANGE_POPLAR, Blocks.POPLAR_LOG, Blocks.ORANGE_POPLAR_LEAVES);
+-        texture(Tree.YELLOW_POPLAR, Blocks.POPLAR_LOG, Blocks.YELLOW_POPLAR_LEAVES);
+file main/java/dev/voidclient/amethyst/SeaPlants.java
+-            noise = Biome.BIOME_INFO_NOISE.get((chunkX << 4) / NOISE_SCALE, (chunkZ << 4) / NOISE_SCALE);
++            noise = (float) Biome.BIOME_INFO_NOISE.getValue((chunkX << 4) / NOISE_SCALE, (chunkZ << 4) / NOISE_SCALE, false);
+
+file main/java/dev/voidclient/amethyst/EntityDraws.java
+-        if (kind == null || (info.topology() != pipeline.getPrimitiveTopology() && kind != Kind.LINES)
+-                || !pipeline.getVertexFormatBinding(0).equals(GamePipelines.of(kind).getVertexFormatBinding(0))) {
++        if (kind == null
++                || !pipeline.getVertexFormatBinding(0).equals(GamePipelines.of(kind).getVertexFormatBinding(0))) {
+file main/java/dev/voidclient/amethyst/PackUniforms.java
+-        float partial = camera.cameraEntityPartialTicks;
++        float partial = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+-            vec3(out, skyColor.x(), skyColor.y(), skyColor.z());
++            vec3(out, (skyColor >> 16 & 255) / 255.0F, (skyColor >> 8 & 255) / 255.0F, (skyColor & 255) / 255.0F);
+file main/java/dev/voidclient/amethyst/PlayerShadow.java
+-        if (!camera.isFirstPerson || !player.hasPlayer || state == null || state.isInvisible || state.isSpectator
++        if (!Minecraft.getInstance().options.getCameraType().isFirstPerson() || !player.hasPlayer || state == null
++                || state.isInvisible || state.isSpectator
+
+Terrain batches: this version hands out draws of single sections, so the batches go another way.
+file main/java/dev/voidclient/amethyst/TerrainBatches.java
+-    public ChunkSectionsToRender prepare(SectionRenderDispatcher dispatcher,
++    public DrawIndirect prepare(SectionRenderDispatcher dispatcher,
+-            .writeTerrainTransform(transform, atlas.getWidth(0), atlas.getHeight(0));
++            // The atlas size takes the place of the color after the matrix, as whole numbers.
++            .writeTransform(new Matrix4f(transform), new Vector4f(Float.intBitsToFloat(atlas.getWidth(0)),
++                Float.intBitsToFloat(atlas.getHeight(0)), 0.0F, 0.0F));
+-                            visibility = section.getVisibility(now, fadeMillis);
++                            visibility = fadeMillis == 0 ? 1.0F : section.getVisibility(now);
+-        int limit = RenderSystem.getDevice().getDeviceInfo().limits().maxDrawIndirectDrawCount();
++        int limit = 65536;
+file main/java/dev/voidclient/amethyst/TerrainDrawCache.java
+-                float value = sections[i].getVisibility(now, fadeDuration);
++                float value = fadeDuration == 0 ? 1.0F : sections[i].getVisibility(now);
+
+Keys and menus.
+file main/java/dev/voidclient/amethyst/ShaderShortcuts.java
+-            : InputConstants.Type.KEYBOARD.getOrCreate(value).getDisplayName().getString();
++            : InputConstants.Type.KEYSYM.getOrCreate(value).getDisplayName().getString();
+-                || isKeyDown(KEY_F3)) return false;
++                || isKeyDown(client.getWindow(), KEY_F3)) return false;
+file main/java/dev/voidclient/amethyst/AmethystSettingsScreen.java
+-    @Override
+-    public boolean isInputCaptured() {
+-        return searching || super.isInputCaptured();
+-    }
+
+-        scheduleNarration();
++        triggerImmediateNarration(false);
+-        if (ctrl && (key == InputConstants.KEY_F || event.shortcutKey() == InputConstants.KEYCODE_F)) {
++        if (ctrl && key == InputConstants.KEY_F) {
+
+Hooks.
+remove main/java/dev/voidclient/amethyst/mixin/QuadParticleGroupAccessor.java
+file main/resources/amethyst.mixins.json
+-    "QuadParticleGroupAccessor",
+
+file main/java/dev/voidclient/upscale/McCompat.java
+-        return new TextureTarget(name, width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
++        return new TextureTarget(name, width, height, true, GpuFormat.RGBA8_UNORM);
+
+-        renderer.render(camera, guiScale, color, depth);
++        // It draws into the main target, whose depth the game clears before the menus anyway.
++        RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(
++            Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture(), 0.0);
++        renderer.render(camera, guiScale);
+
+-import net.minecraft.client.renderer.DebugCrosshairRenderer;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.renderer.DebugCrosshairRenderer;
+file main/java/dev/voidclient/upscale/ShaderPatches.java
+-        String s = require(source, "UseRgss == 1", "(UseRgss & 1) == 1");
+-        return require(
+-            s,
+-            "#include <minecraft:texture_sampling.glsl>",
+-            "#define MCUPSCALER_LOD_SCALE " + SCALE_FROM_VANILLA + "\n#include <minecraft:texture_sampling.glsl>"
+-        );
++        String s = require(source, "UseRgss == 1", "(UseRgss & 1) == 1");
++        s = require(s, "uniform sampler2D Sampler0;", "#define MCUPSCALER_LOD_SCALE " + SCALE_FROM_VANILLA + "\nuniform sampler2D Sampler0;");
++        return s == source ? source : scaleDerivatives(s);
+file main/java/dev/voidclient/amethyst/TerrainBatches.java
+-import net.minecraft.client.renderer.texture.TextureManager;
++import net.minecraft.client.renderer.texture.TextureManager;
++import org.joml.Matrix4f;
++import org.joml.Vector4f;
+file main/java/dev/voidclient/amethyst/PlayerShadow.java
+-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.model.player.PlayerModel;
++import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
++import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+
+-        var renderer = dispatcher.getRenderer(state);
++        var renderer = (AvatarRenderer<?>) (Object) dispatcher.getRenderer(state);
+
+This version samples terrain textures in the terrain shader itself.
+file main/java/dev/voidclient/amethyst/TerrainSampling.java
+-    private static final String INCLUDE = "texture_sampling.glsl";
++    private static final String INCLUDE = "shaders/core/terrain.fsh";
+
+-        "ffd52a2ed71dc43f83295c71ba7648e20b5b81d3ae43b8d64b027b1881c55c7b",
+-        "2c4753fafa4c91622d895ae751e72ddc28c495fbf18233591a31c31a19020483");
++        "a924d89492315e77205f5a0d803eb8de7d5bb9d34e8ed7ca4b6081f20f47d9d4",
++        "97dc10c04f9c9d4b9aa7bf2775418a82e9387ce4f950b884e46bb87f3493abf7");
+file main/java/dev/voidclient/amethyst/mixin/DebugScreenOverlayMixin.java
+-        target = "Lnet/minecraft/client/gui/components/DebugScreenOverlay;extractLines(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Ljava/util/List;ZI)V",
++        target = "Lnet/minecraft/client/gui/components/DebugScreenOverlay;extractLines(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Ljava/util/List;Z)V",
+file main/java/dev/voidclient/amethyst/mixin/CompiledSectionMeshMixin.java
+-            long started, CallbackInfo callback) {
++            CallbackInfo callback) {
+
+Tests of what this version leaves out, and its own density functions.
+remove test/java/dev/voidclient/amethyst/worldgen/NoiseVolumeTest.java
+remove test/java/dev/voidclient/amethyst/worldgen/SurfaceRulesTest.java
+file test/java/dev/voidclient/amethyst/SurfaceLodTest.java
+-        var density = new DensitySampler() {
+-            public float sampleValue(SamplerContext context, int x, int y, int z) {
+-                return 71.2F - y;
+-            }
+-            public void sampleVolume(SamplerContext context, DensityBuffer buffer, DensityVolume volume) {
+-                fail("No three-dimensional chunk allocation is necessary");
+-            }
+-        };
++        var density = column(y -> 71.2F - y);
+
+-        var density = new DensitySampler() {
+-            public float sampleValue(SamplerContext context, int x, int y, int z) {
+-                return y < 95 ? 80.5F - y : Math.min(y - 109.5F, 141.5F - y);
+-            }
+-            public void sampleVolume(SamplerContext context, DensityBuffer buffer, DensityVolume volume) {
+-                fail("No three-dimensional chunk allocation is necessary");
+-            }
+-        };
++        var density = column(y -> y < 95 ? 80.5F - y : Math.min(y - 109.5F, 141.5F - y));
+
+-    private static void finish(TerrainShapes shapes) throws InterruptedException {
++    private static DensitySampler column(IntToDoubleFunction height) {
++        return new DensitySampler(new DensityFunction.SimpleFunction() {
++            @Override public double compute(FunctionContext context) { return height.applyAsDouble(context.blockY()); }
++            @Override public double minValue() { return -1000.0; }
++            @Override public double maxValue() { return 1000.0; }
++            @Override public KeyDispatchDataCodec<? extends DensityFunction> codec() { return null; }
++        });
++    }
++
++    private static ResourceKey<DensityFunction> slopedCheese(String folder) {
++        return ResourceKey.create(Registries.DENSITY_FUNCTION, Identifier.withDefaultNamespace(folder + "/sloped_cheese"));
++    }
++
++    private static void finish(TerrainShapes shapes) throws InterruptedException {
+
+-        var registries = VanillaRegistries.createWorldLookup();
++        var registries = VanillaRegistries.createLookup();
+
+-            NoiseRouterData.OVERWORLD_FUNCTIONS.slopedCheese()).value();
++            slopedCheese("overworld")).value();
+
+-        assertSame(functions.getOrThrow(NoiseRouterData
+-            .AMPLIFIED_OVERWORLD_FUNCTIONS.slopedCheese()).value(),
++        assertSame(functions.getOrThrow(slopedCheese("overworld_amplified")).value(),
+
+-import net.minecraft.world.level.levelgen.NoiseRouterData;
+-import net.minecraft.world.level.levelgen.densityfunction.DensityBuffer;
++import net.minecraft.world.level.levelgen.DensityFunction;
+
+-import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
+
+-import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.function.IntToDoubleFunction;
+
+-import net.minecraft.server.Bootstrap;
++import net.minecraft.resources.Identifier;
++import net.minecraft.resources.ResourceKey;
++import net.minecraft.server.Bootstrap;
++import net.minecraft.util.KeyDispatchDataCodec;
+
+Development tools.
+file dev/java/dev/voidclient/amethyst/GenerationBenchmark.java
+-            case "terrain" -> ChunkStatus.TERRAIN;
++            case "terrain" -> ChunkStatus.CARVERS;
+
+-                if (target == ChunkStatus.TERRAIN) {
++                if (target == ChunkStatus.CARVERS) {
+
+-            + (target == ChunkStatus.TERRAIN ? String.format(" heights %016x post %016x", heightmaps, postProcessing) : "")
++            + (target == ChunkStatus.CARVERS ? String.format(" heights %016x post %016x", heightmaps, postProcessing) : "")
+file dev/java/dev/voidclient/amethyst/DevShots.java
+-                        bindings.isEmpty() ? "none" : bindings.get(0));
++                        bindings.length == 0 ? "none" : bindings[0]);
+
+-                        minecraft.options));
++                        minecraft.options, minecraft.level != null));
+file main/java/dev/voidclient/amethyst/mixin/LevelExtractorMixin.java
+-            double cameraY, double cameraZ, float partialTick, long frame) {
++            double cameraY, double cameraZ) {

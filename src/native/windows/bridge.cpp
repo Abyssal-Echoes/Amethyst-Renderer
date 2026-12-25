@@ -156,7 +156,9 @@ bool ensureImage(OwnedImage &img, VkFormat format, uint32_t width, uint32_t heig
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = format;
     vci.subresourceRange = {aspectOf(format), 0, 1, 0, 1};
-    if (p_vkCreateImageView(gDevice, &vci, nullptr, &img.view) != VK_SUCCESS) {
+    // Images that are only copied from and to cannot have a view, and need none.
+    const bool copyOnly = !(usage & ~(VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT));
+    if (!copyOnly && p_vkCreateImageView(gDevice, &vci, nullptr, &img.view) != VK_SUCCESS) {
         setError("vkCreateImageView failed for %s", what);
         destroyImage(img);
         return false;

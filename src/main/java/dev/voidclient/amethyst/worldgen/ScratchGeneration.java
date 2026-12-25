@@ -123,7 +123,7 @@ public final class ScratchGeneration {
             }
             return GameWorldgen.buildTerrain(generator, region.chunk, random, structures.forWorldGenRegion(region), region,
                 biomes);
-        }, ChunkStatus.TERRAIN);
+        }, GameWorldgen.GROUND);
         for (var pos : ground) {
             if (cancelled.getAsBoolean()) return;
             var region = new Region(chunk(pos));

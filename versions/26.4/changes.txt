@@ -92,7 +92,7 @@ file main/java/dev/voidclient/amethyst/ShaderSwitcher.java
 +    @Override public void extractRenderState(GuiGraphicsExtractor g) {
 +        int mx = g.mouseX(), my = g.mouseY();
 
-file main/java/dev/voidclient/amethyst/PackStorage.java
+file main/java/dev/voidclient/amethyst/StorageModules.java
 -            if (STORAGE_MODULES.contains(shader.module())) {
 +            if (STORAGE_MODULES.contains(shader)) {
 file main/java/dev/voidclient/amethyst/WaterBlendPipeline.java

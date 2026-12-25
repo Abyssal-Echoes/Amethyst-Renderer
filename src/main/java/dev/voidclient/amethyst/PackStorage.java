@@ -8,8 +8,6 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.backend.api.BackendRenderPipeline.CreateInfo;
-import com.mojang.renderpearl.backend.api.SpvModule;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
@@ -104,61 +102,8 @@ public final class PackStorage implements AutoCloseable {
      */
     private static final Set<Object> STORAGE_PIPELINES = Collections.synchronizedSet(
         Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Set<SpvModule> STORAGE_MODULES = Collections.synchronizedSet(
-        Collections.newSetFromMap(new WeakHashMap<>()));
     /** The storage of the pack being drawn, whose set 1 pack pipelines get. */
     private static volatile PackStorage active;
-
-    /** Wraps a module's reflection so the game's pipeline builder sees only set 0, and notes whether set 1 is used. */
-    public static SpvModule.Reflection hideStorageSet(SpvModule module, SpvModule.Reflection reflection) {
-        boolean storage = false;
-        for (var descriptor : reflection.descriptors()) {
-            if (descriptor.descriptorSetIndex() != 0) {
-                storage = true;
-                break;
-            }
-        }
-        if (!storage) {
-            return reflection;
-        }
-        STORAGE_MODULES.add(module);
-        return new SpvModule.Reflection() {
-            @Override
-            public List<SpvModule.Reflection.InterfaceVariable> inputs() {
-                return reflection.inputs();
-            }
-
-            @Override
-            public List<SpvModule.Reflection.InterfaceVariable> outputs() {
-                return reflection.outputs();
-            }
-
-            @Override
-            public List<SpvModule.Reflection.Descriptor> descriptors(int set) {
-                return set == 0 ? reflection.descriptors(0) : List.of();
-            }
-
-            @Override
-            public List<SpvModule.Reflection.Descriptor> descriptors() {
-                return reflection.descriptors().stream().filter(d -> d.descriptorSetIndex() == 0).toList();
-            }
-
-            @Override
-            public List<SpvModule.Reflection.PushConstant> pushConstants() {
-                return reflection.pushConstants();
-            }
-        };
-    }
-
-    /** Whether one of a pipeline's programs uses set 1. */
-    public static boolean usesStorage(CreateInfo info) {
-        for (var shader : info.shaders()) {
-            if (STORAGE_MODULES.contains(shader.module())) {
-                return true;
-            }
-        }
-        return false;
-    }
 
     public static void markStoragePipeline(Object pipeline) {
         STORAGE_PIPELINES.add(pipeline);
@@ -197,7 +142,7 @@ public final class PackStorage implements AutoCloseable {
         setLayout = 0;
         setLayoutDevice = null;
         STORAGE_PIPELINES.clear();
-        STORAGE_MODULES.clear();
+        StorageModules.clear();
         active = null;
     }
 

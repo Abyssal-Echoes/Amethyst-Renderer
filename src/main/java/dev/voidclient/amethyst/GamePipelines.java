@@ -3,17 +3,26 @@ package dev.voidclient.amethyst;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 
 /** The game's render pipelines and how they are compiled, which differs between game versions. */
@@ -43,6 +52,48 @@ public final class GamePipelines {
     /** Opens a pass that draws over all of one picture. */
     public static RenderPass drawInto(Supplier<String> label, GpuTextureView picture) {
         return RenderSystem.getDevice().createCommandEncoder().createRenderPass(label, picture, Optional.empty());
+    }
+
+    /** Declares a texture that programs of a pipeline read. */
+    static BindGroupLayout.Builder sampler(BindGroupLayout.Builder layout, String name) {
+        return layout.withUniform(name, UniformType.COMBINED_IMAGE_SAMPLER);
+    }
+
+    public static void texture(RenderPass pass, String name, GpuTextureView view, GpuSampler sampler) {
+        pass.setUniform(name, view, sampler);
+    }
+
+    static List<VertexFormat> vertexFormats(RenderPipeline pipeline) {
+        return pipeline.getVertexFormatBindings();
+    }
+
+    /** How a pipeline of the game blends its first output. */
+    static Optional<BlendFunction> blending(RenderPipeline pipeline) {
+        var states = pipeline.getColorTargetStates();
+        return states.isEmpty() ? Optional.empty() : states.getFirst().blendFunction();
+    }
+
+    /** Makes sure the game's index buffer for quads has this many indices, before a pass uses it. */
+    static void reserveQuads(int indices) {
+        RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).requestIndexCount(indices);
+    }
+
+    /** Programs that need no includes, by their name and stage. */
+    static ShaderSource source(BiFunction<Identifier, ShaderType, String> programs) {
+        return new ShaderSource() {
+            @Override public String getShader(Identifier id, ShaderType type) { return programs.apply(id, type); }
+            @Override public CachedIncludeSource getInclude(Identifier id) { return null; }
+            @Override public void close() {}
+        };
+    }
+
+    /** The finished pipeline of {@link #compile}, or null when it did not compile. */
+    static CompiledRenderPipeline finish(CompiledRenderPipeline.Pending pending) {
+        return pending.finishCompile();
+    }
+
+    static void close(CompiledRenderPipeline pipeline) {
+        pipeline.close();
     }
 
     /** The pipeline of solid terrain, with the vertex layout {@link TerrainBatches} draws. */

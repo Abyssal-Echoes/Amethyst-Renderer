@@ -6,6 +6,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import dev.voidclient.amethyst.PackGeometry;
 import dev.voidclient.amethyst.PackStorage;
+import dev.voidclient.amethyst.StorageModules;
 import java.nio.LongBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo;
@@ -25,7 +26,7 @@ public abstract class VulkanRenderPipelineMixin {
         target = "Lorg/lwjgl/vulkan/VkPipelineLayoutCreateInfo;pSetLayouts(Ljava/nio/LongBuffer;)Lorg/lwjgl/vulkan/VkPipelineLayoutCreateInfo;"))
     private static LongBuffer amethyst$addStorageSet(LongBuffer layouts, @Local(argsOnly = true) VulkanDevice device,
             @Local(argsOnly = true) CreateInfo info) {
-        if (!PackStorage.usesStorage(info)) {
+        if (!StorageModules.usesStorage(info)) {
             return layouts;
         }
         return MemoryStack.stackGet().longs(layouts.get(0), PackStorage.setLayout(device));
@@ -48,7 +49,7 @@ public abstract class VulkanRenderPipelineMixin {
     @Inject(method = "compile", at = @At("RETURN"))
     private static void amethyst$recordStorage(VulkanDevice device, CreateInfo info,
             CallbackInfoReturnable<VulkanRenderPipeline> result) {
-        if (result.getReturnValue() != null && PackStorage.usesStorage(info)) {
+        if (result.getReturnValue() != null && StorageModules.usesStorage(info)) {
             PackStorage.markStoragePipeline(result.getReturnValue());
         }
     }

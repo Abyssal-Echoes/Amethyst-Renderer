@@ -170,7 +170,7 @@ public abstract class GameRendererMixin {
     }
 
     @ModifyExpressionValue(
-        method = {"renderItemInHand", "render3dHud", "integrate3DHudDepth", "applyPostEffects"},
+        method = {"renderItemInHand", "render3dHud", "integrate3DHudDepth", "applyPostEffects", "takeAutoScreenshot"},
         at = @At(
             value = "FIELD",
             target = "Lnet/minecraft/client/renderer/GameRenderer;mainRenderTarget:Lcom/mojang/blaze3d/pipeline/RenderTarget;",

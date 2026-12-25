@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Set;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,8 +20,13 @@ import org.slf4j.LoggerFactory;
 public final class TerrainSampling {
     private static final Logger LOGGER = LoggerFactory.getLogger("Amethyst Renderer");
     private static final String INCLUDE = "texture_sampling.glsl";
-    /** Only the stock 26.3 source is rewritten, so resource pack replacements keep working. */
-    private static final String STOCK_SHA256 = "ffd52a2ed71dc43f83295c71ba7648e20b5b81d3ae43b8d64b027b1881c55c7b";
+    /**
+     * Only the stock source is rewritten, so resource pack replacements keep working: as the game ships it, and with
+     * the upscaler's texture scale added ({@code ShaderPatches}, which runs first).
+     */
+    private static final Set<String> STOCK_SHA256 = Set.of(
+        "ffd52a2ed71dc43f83295c71ba7648e20b5b81d3ae43b8d64b027b1881c55c7b",
+        "2c4753fafa4c91622d895ae751e72ddc28c495fbf18233591a31c31a19020483");
     /** The benchmark flag wins over the settings screen. */
     private static final String FORCED = System.getProperty("amethyst.terrainSampling");
 
@@ -75,7 +81,7 @@ public final class TerrainSampling {
                 || !TerrainBatches.isVulkan()) {
             return source;
         }
-        if (!STOCK_SHA256.equals(sha256(source))) {
+        if (!STOCK_SHA256.contains(sha256(source))) {
             LOGGER.info("Keeping the replaced {} from a resource pack", id);
             return source;
         }

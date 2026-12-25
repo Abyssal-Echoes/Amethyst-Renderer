@@ -4,7 +4,6 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderSource;
-import com.mojang.renderpearl.api.pipeline.ShaderType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
@@ -15,7 +14,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
-import net.minecraft.resources.Identifier;
 
 /** Serial preparation on a worker. Device calls and pipeline finalization stay on the render thread. */
 final class PackBuild implements AutoCloseable {
@@ -107,11 +105,7 @@ final class PackBuild implements AutoCloseable {
     }
 
     // Pack translation has expanded all includes. Minecraft's built-in programs still use its own cache.
-    private static final ShaderSource SOURCE = new ShaderSource() {
-        public String getShader(Identifier id, ShaderType type) { return ShaderPacks.shader(id, type); }
-        public CachedIncludeSource getInclude(Identifier id) { return null; }
-        public void close() {}
-    };
+    private static final ShaderSource SOURCE = GamePipelines.source(ShaderPacks::shader);
 
     /** Compiles a pipeline for passes with these attachments; {@code depth} is null without a depth buffer. */
     CompiledRenderPipeline compile(RenderPipeline pipeline, GpuFormat depth, GpuFormat... colors) {
@@ -119,7 +113,7 @@ final class PackBuild implements AutoCloseable {
         var pending = future.join(); // Only the loader waits for the compiler.
         // A pending pipeline must be finalized even if a world is being unloaded.
         return submit(() -> {
-            var compiled = pending.finishCompile();
+            var compiled = GamePipelines.finish(pending);
             if (compiled != null) owned.add(compiled);
             return compiled;
         });
@@ -129,7 +123,7 @@ final class PackBuild implements AutoCloseable {
         closing = true;
         // Only level teardown needs to drain an unfinished job. Pack changes never wait.
         while (!advance()) LockSupport.parkNanos(100_000L);
-        for (var pipeline : owned) pipeline.close();
+        owned.forEach(GamePipelines::close);
         owned.clear();
     }
 }

@@ -7,7 +7,6 @@ import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -118,7 +117,7 @@ final class PackFade {
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
             pass.setPipeline(pipeline);
             pass.setUniform("DynamicTransforms", transform);
-            pass.setUniform("Source", heldView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            GamePipelines.texture(pass, "Source", heldView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.draw(3, 1, 0, 0);
         }
     }
@@ -143,8 +142,7 @@ final class PackFade {
         if (pipeline == null) {
             pipeline = RenderPipeline.builder()
                 .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-                .withBindGroupLayout(BindGroupLayout.builder()
-                    .withUniform("Source", UniformType.COMBINED_IMAGE_SAMPLER).build())
+                .withBindGroupLayout(GamePipelines.sampler(BindGroupLayout.builder(), "Source").build())
                 .withLocation(Identifier.fromNamespaceAndPath("amethyst_renderer", "pipeline/pack_fade"))
                 .withVertexShader(SHADER)
                 .withFragmentShader(SHADER)

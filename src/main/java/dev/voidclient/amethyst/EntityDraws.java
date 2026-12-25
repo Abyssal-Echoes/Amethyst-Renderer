@@ -109,7 +109,7 @@ public final class EntityDraws {
             pass.setUniform("DynamicTransforms", overlay.type().dynamicTransforms());
             pass.setVertexBuffer(0, info.vertexBuffer().slice());
             for (var texture : overlay.type().textures()) {
-                pass.setUniform(texture.name(), texture.textureView(), texture.sampler());
+                GamePipelines.texture(pass, texture.name(), texture.textureView(), texture.sampler());
             }
             pass.setIndexBuffer(info.indexBuffer(), info.indexType());
             pass.drawIndexed(info.indexCount(), 1, info.firstIndex(), info.baseVertex(), 0);
@@ -153,7 +153,7 @@ public final class EntityDraws {
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
         var transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
         list.add(new Draw(Kind.WEATHER, transforms, RenderSystem.getProjectionMatrixBuffer(), texture, sampler, vertices,
-            indices.getBuffer(), indices.type(), count * 6, first * 6, 0, -1, -1, -1, STAGE_RAIN_SNOW));
+            indices.getBuffer((first + count) * 6), indices.type(), count * 6, first * 6, 0, -1, -1, -1, STAGE_RAIN_SNOW));
         return true;
     }
 
@@ -176,7 +176,7 @@ public final class EntityDraws {
             cloudInfo = info;
             cloudFaces = faces;
             list.add(new Draw(Kind.CLOUDS, transforms, RenderSystem.getProjectionMatrixBuffer(), null, null, null,
-                indices.getBuffer(), indices.type(), quads * 6, 0, 0, -1, -1, -1, STAGE_CLOUDS));
+                indices.getBuffer(quads * 6), indices.type(), quads * 6, 0, 0, -1, -1, -1, STAGE_CLOUDS));
         }
         return true;
     }

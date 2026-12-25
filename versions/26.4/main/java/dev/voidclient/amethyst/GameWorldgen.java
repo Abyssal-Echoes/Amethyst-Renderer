@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -25,10 +27,15 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.level.levelgen.NoiseRouterData;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
+import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
 import net.minecraft.world.level.levelgen.densityfunction.DensitySamplerSet;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.material.MaterialRuleContext;
 
 /** The game's world generator and biomes, whose steps differ between game versions. */
@@ -62,6 +69,9 @@ public final class GameWorldgen {
             level.getStructureTemplateManager(), level.dimension());
     }
 
+    /** The status of a chunk whose land is finished, without plants. */
+    public static final ChunkStatus GROUND = ChunkStatus.TERRAIN;
+
     public static CompletableFuture<ChunkAccess> buildTerrain(ChunkGenerator generator, ProtoChunk chunk,
             RandomState random, StructureManager structures, WorldGenRegion region, Set<Holder<Biome>> biomes) {
         return generator.buildTerrain(chunk, Blender.empty(), random, structures, region, biomes).thenApply(built -> {
@@ -85,6 +95,37 @@ public final class GameWorldgen {
     static long fingerprint(ClientLevel level) {
         var server = Minecraft.getInstance().getSingleplayerServer();
         return server == null ? 0L : BiomeManager.obfuscateSeed(server.overworld().getSeed());
+    }
+
+    /** Looks up the biome of a block as the game does. */
+    interface Biomes {
+        Holder<Biome> at(int x, int y, int z);
+    }
+
+    /** A lookup for one thread: the game's own may keep what it worked out last. */
+    static Biomes biomes(BiomeSource source, RandomState state, long zoomSeed) {
+        return new BiomeManager(source.createCachingResolver(state), zoomSeed)::getBiome;
+    }
+
+    /** A density function with the world's seed. */
+    static DensitySampler sampler(ServerLevel level, DensityFunction function) {
+        return level.getChunkSource().randomState().getSampler(function);
+    }
+
+    /** The function that shapes the land before caves, as the game registers it for each kind of overworld. */
+    static ResourceKey<DensityFunction> slopedCheese(boolean amplified, boolean large) {
+        return (amplified ? NoiseRouterData.AMPLIFIED_OVERWORLD_FUNCTIONS : large ? NoiseRouterData.LARGE_OVERWORLD_FUNCTIONS
+            : NoiseRouterData.OVERWORLD_FUNCTIONS).slopedCheese();
+    }
+
+    /** Roughly the height of the land, from which surface rules take what is under ground. */
+    static DensitySampler surfaceLevel(RandomState state, NoiseGeneratorSettings settings) {
+        return state.getSampler(settings.noiseRouter().chunkSurfaceLevel());
+    }
+
+    /** What {@link Surface} reads noise with, for one thread. */
+    static DensitySamplerSet samplers(RandomState state) {
+        return state.samplersWithContext(SamplerContext.builder().enableCaches().build());
     }
 
     /** The first free height of a flat world. */

@@ -51,7 +51,7 @@ final class McCompat {
     static void setupBlit(RenderPass pass, GpuTextureView source) {
         pass.setPipeline(GamePipelines.compiled(RenderPipelines.TRACY_BLIT, pass));
         RenderSystem.bindDefaultUniforms(pass);
-        pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+        GamePipelines.texture(pass, "InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
     }
 
     /** The F3 axis crosshair, drawn into {@code color} with its own cleared {@code depth}. */

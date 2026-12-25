@@ -25,7 +25,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
-import net.minecraft.world.level.levelgen.NoiseRouterData;
 import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
 import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
@@ -153,7 +152,7 @@ final class TerrainShapes implements AutoCloseable {
             return null;
         }
         var settings = noise.generatorSettings().value();
-        var depth = source.randomState().getSampler(settings.noiseRouter().depth());
+        var depth = GameWorldgen.sampler(level, settings.noiseRouter().depth());
         // Vanilla Overworld depth = offset(x,z) + 1 - y/128. Solve for its zero crossing, from high up: data packs
         // such as Tectonic limit depth to 1.3, which seen from y 0 cut every mountain off at y 166. This retains
         // continentalness, erosion and ridges without evaluating 3D density, caves, vegetation or structures.
@@ -161,13 +160,11 @@ final class TerrainShapes implements AutoCloseable {
         String type = noise.generatorSettings().unwrapKey().orElseThrow().identifier().getPath();
         // Use the generator's seeded pre-cave density for the innermost levels of detail.
         boolean amplified = noise.stable(NoiseGeneratorSettings.AMPLIFIED);
-        var functions = amplified ? NoiseRouterData.AMPLIFIED_OVERWORLD_FUNCTIONS
-            : noise.stable(NoiseGeneratorSettings.LARGE_BIOMES) ? NoiseRouterData.LARGE_OVERWORLD_FUNCTIONS
-            : NoiseRouterData.OVERWORLD_FUNCTIONS;
-        var field = level.registryAccess().lookupOrThrow(Registries.DENSITY_FUNCTION).get(functions.slopedCheese());
+        var field = level.registryAccess().lookupOrThrow(Registries.DENSITY_FUNCTION)
+            .get(GameWorldgen.slopedCheese(amplified, noise.stable(NoiseGeneratorSettings.LARGE_BIOMES)));
         var ground = groundFunction(level.registryAccess(), settings.noiseRouter().finalDensity(),
             field.map(Holder::value).orElse(null));
-        var density = ground == null ? null : source.randomState().getSampler(ground);
+        var density = ground == null ? null : GameWorldgen.sampler(level, ground);
         // Samples hold heights up to 447, reached only in worlds taller than the game's own.
         int top = Math.clamp(level.getMaxY(), 319, 447);
         // Biomes are resolved when the surface is meshed. Avoid sampling temperature and vegetation

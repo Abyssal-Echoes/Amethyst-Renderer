@@ -211,7 +211,7 @@ public final class TerrainBatches implements AutoCloseable {
         upload(instanceCount, preserveTranslucencyOrder);
         if (current == this) lastSections = sections;
         if (largestSharedIndexCount > 0) {
-            RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).requestIndexCount(largestSharedIndexCount);
+            GamePipelines.reserveQuads(largestSharedIndexCount);
         }
     }
 
@@ -399,7 +399,7 @@ public final class TerrainBatches implements AutoCloseable {
                 }
                 TerrainVertices.bindVertices(pass, draw.vertexBuffer());
                 if (draw.indexBuffer() == null) {
-                    pass.setIndexBuffer(sequential.getBuffer(), sequential.type());
+                    pass.setIndexBuffer(sequential.getBuffer(batches.largestSharedIndexCount), sequential.type());
                 } else {
                     pass.setIndexBuffer(draw.indexBuffer().buffer(), draw.indexType());
                 }

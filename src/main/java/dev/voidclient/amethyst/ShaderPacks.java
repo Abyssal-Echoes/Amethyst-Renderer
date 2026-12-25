@@ -2005,9 +2005,8 @@ public final class ShaderPacks {
 
         private void buildShadow() {
             var terrain = GamePipelines.terrain();
-            var layout = TerrainVertices.addTo(BindGroupLayout.builder()
-                .withUniform("AmethystShadow", UniformType.UNIFORM_BUFFER)
-                .withUniform("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER))
+            var layout = TerrainVertices.addTo(GamePipelines.sampler(BindGroupLayout.builder()
+                .withUniform("AmethystShadow", UniformType.UNIFORM_BUFFER), "Sampler0"))
                 .build();
             var builder = RenderPipeline.builder()
                 .withBindGroupLayout(BindGroupLayouts.GLOBALS)
@@ -2023,7 +2022,7 @@ public final class ShaderPacks {
                 .withDepthStencilState(new DepthStencilState(
                     CompareOp.LESS_THAN_OR_EQUAL, true))
                 .withCull(false);
-            var bindings = terrain.getVertexFormatBindings();
+            var bindings = GamePipelines.vertexFormats(terrain);
             for (int i = 0; i < bindings.size(); i++) {
                 builder.withVertexBinding(i, bindings.get(i));
             }
@@ -2150,7 +2149,7 @@ public final class ShaderPacks {
                 pass.setPipeline(shadowPipeline);
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("AmethystShadow", shadowMatrix.slice());
-                pass.setUniform("Sampler0", atlas, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                GamePipelines.texture(pass, "Sampler0", atlas, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
                 TerrainBatches.redrawShadow(pass, ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT);
             }
         }
@@ -2172,7 +2171,7 @@ public final class ShaderPacks {
             PackGeometry.register(id.toString(), translated.geometry());
             var layout = BindGroupLayout.builder().withUniform(PackTranslator.BLOCK, UniformType.UNIFORM_BUFFER);
             for (var sampler : translated.samplers()) {
-                layout.withUniform(sampler, UniformType.COMBINED_IMAGE_SAMPLER);
+                GamePipelines.sampler(layout, sampler);
             }
             var builder = RenderPipeline.builder()
                 .withBindGroupLayout(layout.build())
@@ -2503,7 +2502,7 @@ public final class ShaderPacks {
             PackGeometry.register(id.toString(), translated.geometry());
             var layout = BindGroupLayout.builder().withUniform(PackTranslator.BLOCK, UniformType.UNIFORM_BUFFER);
             for (var sampler : translated.samplers()) {
-                layout.withUniform(sampler, UniformType.COMBINED_IMAGE_SAMPLER);
+                GamePipelines.sampler(layout, sampler);
             }
             boolean entities = mode.drawTransforms();
             if (mode.entityVertices()) {
@@ -2545,6 +2544,9 @@ public final class ShaderPacks {
                     : mode == PackTranslator.Mode.TERRAIN || distantDepth(mode, translated)
                     // The game skips its own opaque terrain for the pack's (see drawsTerrain and drawsDistant).
                     ? new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true)
+                    : mode == PackTranslator.Mode.GLINT
+                    // As in the game: with a tolerance it also shone where the armor is see-through, on the wall behind.
+                    ? new DepthStencilState(CompareOp.EQUAL, false)
                     : new DepthStencilState(
                         CompareOp.GREATER_THAN_OR_EQUAL, false, 1.0F, 2.0F))
                 // Distant terrain culls as the game's distant pipelines do: its water has side faces at unit edges.
@@ -2558,7 +2560,7 @@ public final class ShaderPacks {
                 .withCull((mode.distant() || mode == PackTranslator.Mode.WATER || mode == PackTranslator.Mode.TERRAIN)
                     && terrainPipeline.isCull());
             // Distant terrain has no vertex format: its programs read the faces themselves.
-            var bindings = terrainPipeline.getVertexFormatBindings();
+            var bindings = GamePipelines.vertexFormats(terrainPipeline);
             for (int i = 0; i < bindings.size(); i++) {
                 builder.withVertexBinding(i, bindings.get(i));
             }
@@ -2574,8 +2576,7 @@ public final class ShaderPacks {
                     || mode == PackTranslator.Mode.WEATHER || mode == PackTranslator.Mode.LOD_WATER
                     || mode == PackTranslator.Mode.DH_WATER
                 ? Optional.of(BlendFunction.TRANSLUCENT)
-                : vanilla != null && !vanilla.getColorTargetStates().isEmpty()
-                ? vanilla.getColorTargetStates().getFirst().blendFunction() : Optional.<BlendFunction>empty();
+                : vanilla != null ? GamePipelines.blending(vanilla) : Optional.<BlendFunction>empty();
             var blends = new ArrayList<Optional<BlendFunction>>();
             var formats = new GpuFormat[targets.length];
             var masks = new int[targets.length];
@@ -2661,7 +2662,7 @@ public final class ShaderPacks {
                 try (var pass = encoder.createRenderPass(all.build())) {
                     pass.setPipeline(pipeline);
                     pass.setUniform("AmethystDistantDepth", distantDepthParams.slice());
-                    pass.setUniform("MainDepth", mainDepth, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                    GamePipelines.texture(pass, "MainDepth", mainDepth, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
                     pass.draw(3, 1, 0, 0);
                 }
                 return;
@@ -2686,8 +2687,8 @@ public final class ShaderPacks {
 
         private static CompiledRenderPipeline opaqueDistantDepthPipeline() {
             var builder = RenderPipeline.builder()
-                .withBindGroupLayout(BindGroupLayout.builder().withUniform("AmethystDistantDepth", UniformType.UNIFORM_BUFFER)
-                    .withUniform("MainDepth", UniformType.COMBINED_IMAGE_SAMPLER).build())
+                .withBindGroupLayout(GamePipelines.sampler(BindGroupLayout.builder()
+                    .withUniform("AmethystDistantDepth", UniformType.UNIFORM_BUFFER), "MainDepth").build())
                 .withLocation(Identifier.fromNamespaceAndPath("amethyst_renderer", "pipeline/pack_distant_depth"))
                 .withVertexShader(OPAQUE_DISTANT_DEPTH_SHADER)
                 .withFragmentShader(OPAQUE_DISTANT_DEPTH_SHADER)
@@ -3201,8 +3202,7 @@ public final class ShaderPacks {
             var format = formatOf(index);
             var pipeline = downsamplers.computeIfAbsent(format, key -> GamePipelines.compiled(
                 RenderPipeline.builder()
-                    .withBindGroupLayout(BindGroupLayout.builder()
-                        .withUniform("Source", UniformType.COMBINED_IMAGE_SAMPLER).build())
+                    .withBindGroupLayout(GamePipelines.sampler(BindGroupLayout.builder(), "Source").build())
                     .withLocation(Identifier.fromNamespaceAndPath("amethyst_renderer",
                         "pipeline/pack_downsample_" + key.name().toLowerCase(Locale.ROOT)))
                     .withVertexShader(DOWNSAMPLE_SHADER)
@@ -3221,7 +3221,7 @@ public final class ShaderPacks {
                     .withColorAttachment(levels[level]);
                 try (var pass = encoder.createRenderPass(descriptor.build())) {
                     pass.setPipeline(pipeline);
-                    pass.setUniform("Source", source, linear);
+                    GamePipelines.texture(pass, "Source", source, linear);
                     pass.draw(3, 1, 0, 0);
                 }
             }
@@ -3234,7 +3234,8 @@ public final class ShaderPacks {
 
         private void bindSamplers(RenderPass renderPass, Pass pass,
                 GpuTextureView mainColor, GpuTextureView mainDepth) {
-            resolveSamplers(pass, mainColor, mainDepth, renderPass::setUniform);
+            resolveSamplers(pass, mainColor, mainDepth,
+                (sampler, view, filter) -> GamePipelines.texture(renderPass, sampler, view, filter));
         }
 
         /**
