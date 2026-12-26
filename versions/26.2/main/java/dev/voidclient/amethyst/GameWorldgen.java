@@ -24,7 +24,6 @@ import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
@@ -81,11 +80,6 @@ public final class GameWorldgen {
             chunk.setPersistedStatus(ChunkStatus.CARVERS);
             return filled;
         }, Util.backgroundExecutor());
-    }
-
-    /** The biome of a cell of 4 blocks in a section. */
-    static Holder<Biome> biome(LevelChunkSection section, int x, int y, int z) {
-        return section.getNoiseBiome(x, y, z);
     }
 
     /** A number that tells worlds on one server apart, made from their seed; the client knows no more of it. */

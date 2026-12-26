@@ -168,7 +168,7 @@ final class Voxelizer {
                 continue;
             }
             for (int i = 0; i < 64; i++) {
-                var biome = GameWorldgen.biome(section, i & 3, i >> 4, i >> 2 & 3);
+                var biome = SectionBiomes.biome(section, i & 3, i >> 4, i >> 2 & 3);
                 cellBiomes[i] = known.computeIfAbsent(biome, biomes::number);
             }
             for (int y = 0; y < 16; y++) {

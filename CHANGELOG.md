@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.34
+
+- Opening a world crashed with Lithium installed.
+- The server jar of alpha.33 missed a part and sent no distant terrain.
+
 ## 0.1.0-alpha.33
 
 - Minecraft 26.2, 26.4 and 26.4.1 are supported. There is a jar for each game version; its name ends in the version.

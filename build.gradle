@@ -18,7 +18,7 @@ def sourcesVersion = minecraftVersion.tokenize('.').take(2).join('.')
 def testedVersions = ['26.4': ['26.4', '26.4.1']].getOrDefault(sourcesVersion, [minecraftVersion])
         .collect { "\"${it}\"" }.join(', ')
 
-version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.33') + '+' + minecraftVersion
+version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.34') + '+' + minecraftVersion
 
 loom {
     if (minecraftVersion.startsWith('26.4')) {
@@ -136,7 +136,8 @@ def serverJar = tasks.register('serverJar', Jar) {
     archiveBaseName = 'amethyst-server'
     from(sourceSets.main.output) {
         include 'dev/voidclient/amethyst/servermixin/**'
-        ['ServerTerrain', 'SavedChunk', 'TerrainPayload', 'TerrainWire', 'VoxelStore', 'VoxelData', 'Voxelizer'].each {
+        ['ServerTerrain', 'SavedChunk', 'TerrainPayload', 'TerrainWire', 'VoxelStore', 'VoxelData', 'Voxelizer',
+         'SectionBiomes'].each {
             include "dev/voidclient/amethyst/${it}.class", "dev/voidclient/amethyst/${it}\$*.class"
         }
         include 'amethyst.server.mixins.json', 'amethyst/menu-crystal.png'
@@ -148,6 +149,15 @@ def serverJar = tasks.register('serverJar', Jar) {
     from(rootProject.file('COPYING'))
     from(rootProject.file('COPYING.LESSER'))
     inputs.property 'version', project.version
+    // A class left out would only be missed once a server reads its first chunk.
+    doLast {
+        def classes = project.zipTree(archiveFile.get().asFile).matching { include '**/*.class' }.files
+        def present = classes.collect { it.name - '.class' } as Set
+        def missing = classes.collectMany { file ->
+            (new String(file.bytes, 'ISO-8859-1') =~ 'dev/voidclient/[\\w/$]+').collect { it.tokenize('/').last() }
+        }.toSet() - present
+        if (missing) throw new GradleException("The server jar needs classes it does not contain: ${missing}")
+    }
 }
 
 tasks.named('assemble') { dependsOn(benchmarkHarness, devTools, serverJar) }

@@ -21,7 +21,6 @@ import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
@@ -81,11 +80,6 @@ public final class GameWorldgen {
             Heightmap.copyHeightmap(chunk, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.OCEAN_FLOOR_WG);
             return built;
         });
-    }
-
-    /** The biome of a cell of 4 blocks in a section, taken from its middle: this version has one for every block. */
-    static Holder<Biome> biome(LevelChunkSection section, int x, int y, int z) {
-        return section.getBiome(x * 4 + 2, y * 4 + 2, z * 4 + 2);
     }
 
     /**
