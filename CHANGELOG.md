@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.1.0-alpha.36
+## 0.1.0-alpha.37
 
 - With Complementary and packs built on it, water had another color where the real chunks end.
 - Shader packs learn who made the graphics card, as in Iris, and use their workarounds for AMD and Intel drivers.
+- In the Nether and the End, Sildur's water, see-through entities, particles and held items were drawn without the pack.
 
 ## 0.1.0-alpha.35
 

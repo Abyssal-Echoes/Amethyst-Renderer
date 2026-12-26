@@ -130,6 +130,12 @@ class LodTextureTest {
         assertTrue(body.contains("== uint(DH_BLOCK_WATER)) color = vec3(1.0);"));
     }
 
+    @Test void varyingsInCommentsDoNotCount() {
+        String vertex = "#version 460\n/*\nlayout(location = 6) out vec3 shadowData;\n*/\nvoid main() {\n}\n";
+        String fragment = "#version 460\nlayout(location = 6) in vec3 shadowData;\nvoid main() {\n}\n";
+        assertTrue(PackTranslator.link(vertex, fragment)[0].contains("layout(location = 6) out vec3 amethystUnwritten6;"));
+    }
+
     @Test void packsLearnWhoMadeTheGraphicsCard() {
         assertEquals(Set.of("MC_GL_VENDOR_NVIDIA", "MC_GL_RENDERER_GEFORCE"),
             PackTranslator.graphicsCard("NVIDIA", "NVIDIA GeForce RTX 4090").keySet());

@@ -494,6 +494,8 @@ final class PackTranslator {
         "(?m)^[ \\t]*(in|out)[ \\t]+(\\w+)[ \\t]*\\{([^}]*)\\}[ \\t]*(\\w*)[ \\t]*(\\[[ \\t]*\\d*[ \\t]*\\])?[ \\t]*;");
     private static final Pattern BLOCK_MEMBER = Pattern.compile(
         "^((?:(?:flat|smooth|noperspective|centroid|highp|mediump|lowp)\\s+)*)(\\w+)\\s+(\\w+)\\s*(\\[\\s*\\d+\\s*\\])?$");
+    /** Any comment but the marks of this class, which start with two at signs. */
+    private static final Pattern COMMENT = Pattern.compile("//(?!@@)[^\n]*|/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern LINKED_VARYING = Pattern.compile(
         "(?m)^layout\\(location = (\\d+)\\) ((?:flat |noperspective |smooth |centroid )*)(in|out) (\\w+) (\\w+)(\\[\\d*\\])?;");
 
@@ -503,13 +505,16 @@ final class PackTranslator {
      * the stages' other varyings; and an input the fragment program reads but the vertex program never writes gets
      * an output that stays unset.
      */
-    static String[] link(String... stages) {
+    static String[] link(String... source) {
+        // A varying in a comment is none: Sildur's comments one out for the Nether and the End.
+        String[] stages = Arrays.stream(source).map(stage -> stage == null ? null
+            : COMMENT.matcher(stage).replaceAll(" ")).toArray(String[]::new);
         String vertex = stages[0];
         int next = 0;
-        for (String source : stages) {
-            var used = LINKED_VARYING.matcher(source);
+        for (String each : stages) {
+            var used = LINKED_VARYING.matcher(each);
             while (used.find()) {
-                if (!used.group(3).equals("in") || source != vertex) {
+                if (!used.group(3).equals("in") || each != vertex) {
                     next = Math.max(next, Integer.parseInt(used.group(1)) + 1);
                 }
             }
