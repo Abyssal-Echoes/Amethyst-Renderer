@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
@@ -26,12 +27,20 @@ class PackDumpTest {
         return PackTranslator.translate(stage.vertex(), stage.fragment(), defines, mode, customs, stage.version());
     }
 
+    /** The macros of a game on a graphics card of AMETHYST_PACK_VENDOR: NVIDIA, AMD, INTEL or none. */
+    private static Map<String, String> standard() {
+        var defines = new LinkedHashMap<>(PackTranslator.STANDARD_DEFINES);
+        String vendor = System.getenv("AMETHYST_PACK_VENDOR");
+        if (vendor != null) defines.putAll(PackTranslator.graphicsCard(vendor, vendor));
+        return defines;
+    }
+
     @Test
     void dumpsPacks() throws IOException {
         String folder = System.getenv("AMETHYST_PACKS");
         Assumptions.assumeTrue(folder != null);
         // As in game with distant terrain on.
-        var defines = new LinkedHashMap<>(PackTranslator.STANDARD_DEFINES);
+        var defines = new LinkedHashMap<>(standard());
         defines.put("DISTANT_HORIZONS", "");
 
         try (var packs = Files.list(Path.of(folder))) {
@@ -73,7 +82,7 @@ class PackDumpTest {
                     for (var entry : pack.computes.entrySet()) {
                         for (var compute : entry.getValue()) {
                             var program = PackTranslator.translateCompute(compute.source(),
-                                PackTranslator.standardDefineLines() + "#define DISTANT_HORIZONS\n", customs,
+                                PackTranslator.defineLines(standard()) + "#define DISTANT_HORIZONS\n", customs,
                                 compute.version());
                             Files.writeString(out.resolve(compute.name() + ".comp"), program.fragment()
                                 + (program.unsupportedSampler() == null ? "" : "\n// UNSUPPORTED " + program.unsupportedSampler())
@@ -98,7 +107,7 @@ class PackDumpTest {
                             : stage == pack.sky ? PackTranslator.Mode.SKY
                             : stage == pack.shadow ? PackTranslator.Mode.SHADOW
                             : stage.name().equals("final") ? PackTranslator.Mode.FINAL : PackTranslator.Mode.FULLSCREEN;
-                        var program = translate(stage, PackTranslator.standardDefineLines() + "#define DISTANT_HORIZONS\n", mode, customs);
+                        var program = translate(stage, PackTranslator.defineLines(standard()) + "#define DISTANT_HORIZONS\n", mode, customs);
                         if (program.geometry() != null) {
                             Files.writeString(out.resolve(stage.name() + ".geom"), program.geometry());
                         }
@@ -161,7 +170,7 @@ class PackDumpTest {
                     }
                     for (var entry : extra.entrySet()) {
                         var stage = (ShaderPack.Stage) entry.getValue()[0];
-                        var program = translate(stage, PackTranslator.standardDefineLines() + "#define DISTANT_HORIZONS\n",
+                        var program = translate(stage, PackTranslator.defineLines(standard()) + "#define DISTANT_HORIZONS\n",
                             (PackTranslator.Mode) entry.getValue()[1], customs);
                         if (program.geometry() != null) {
                             Files.writeString(out.resolve("amethyst_" + entry.getKey() + ".geom"), program.geometry());

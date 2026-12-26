@@ -513,6 +513,17 @@ public final class ShaderPacks {
         }
     }
 
+    /** The macros every program of a pack starts with, on this computer. */
+    static LinkedHashMap<String, String> standardDefines() {
+        var defines = new LinkedHashMap<>(PackTranslator.STANDARD_DEFINES);
+        var device = RenderSystem.tryGetDevice();
+        if (device != null) {
+            var info = device.getDeviceInfo();
+            defines.putAll(PackTranslator.graphicsCard(info.vendorName(), info.name()));
+        }
+        return defines;
+    }
+
     /** Whether the active pack still draws more of this frame (water, deferred and composite programs) later. */
     public static boolean finishesLater() {
         return renderer != null && renderer.failed == null && renderer.pending;
@@ -1234,7 +1245,7 @@ public final class ShaderPacks {
 
         private void build() throws IOException {
             job.checkOpen();
-            var loadDefines = new LinkedHashMap<>(PackTranslator.STANDARD_DEFINES);
+            var loadDefines = standardDefines();
             if (distant) {
                 loadDefines.put("DISTANT_HORIZONS", "");
             }
@@ -1583,12 +1594,14 @@ public final class ShaderPacks {
             boolean ownFog = dhWater != null && dhWater.fragment().contains(PackPreprocessor.NEAR_FOG);
             String fade = "#define AMETHYST_WATER_FADE " + (dhWater != null
                 && PackTranslator.fadesWater(stage.fragment(), dhWater.fragment()) ? 1 : 0) + "\n";
+            String tint = dhWater != null && PackTranslator.sharesWaterTint(stage.fragment(), dhWater.fragment())
+                ? "#define AMETHYST_WATER_TINT\n" : "";
             if (dhWater != null && !ownFog) {
                 lodWaterInside = compileLodWater(pack, stage, defines + "#define AMETHYST_WATER_INSIDE\n" + fade, customs);
             }
             if (dhWater != null) {
                 try {
-                    var program = translateStage(dhWater, defines + (lodWaterInside == null ? ""
+                    var program = translateStage(dhWater, defines + tint + (lodWaterInside == null ? ""
                         : "#define AMETHYST_WATER_OUTSIDE\n" + fade) + volumeDefines(dhWater.name()), PackTranslator.Mode.DH_WATER, customs,
                         dhWater.version());
                     if (program.unsupportedSampler() == null) {
@@ -2155,7 +2168,7 @@ public final class ShaderPacks {
         }
 
         private static String defines() {
-            return PackTranslator.standardDefineLines();
+            return PackTranslator.defineLines(standardDefines());
         }
 
         private Pass compile(String program, PackTranslator.Program translated, GpuFormat format, GpuFormat second) {

@@ -126,6 +126,11 @@ public final class DevShots {
         }
         double elapsed = (now - joined) * 1.0e-9;
         GenerationBenchmark.tick(minecraft, elapsed);
+        if (Tour.tick(minecraft, elapsed)) {
+            stopped = true;
+            minecraft.stop();
+            return;
+        }
         if (LOG_EVERY > 0 && now - lastLog >= LOG_EVERY) {
             lastLog = now;
             var background = HorizonRenderer.background();

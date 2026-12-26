@@ -1133,7 +1133,7 @@ public final class AmethystSettingsScreen extends Screen {
         String dimension = level == null ? "minecraft:overworld" : level.dimension().identifier().toString();
         try {
             optionsData = ShaderPack.load(minecraft.gameDirectory.toPath(), name, dimension,
-                PackTranslator.STANDARD_DEFINES);
+                ShaderPacks.standardDefines());
         } catch (IOException | RuntimeException exception) {
             optionsData = null;
             optionsError = String.valueOf(exception.getMessage());

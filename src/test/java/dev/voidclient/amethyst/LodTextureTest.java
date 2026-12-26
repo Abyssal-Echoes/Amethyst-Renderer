@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.voidclient.amethyst.PackTranslator.Mode;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -112,6 +113,32 @@ class LodTextureTest {
         assertTrue(PackTranslator.fadesWater("vec4 funReflections(", "vec4 funReflections("));
         assertFalse(PackTranslator.fadesWater("vec3 waves(", "vec3 waves("));
         assertTrue(near("#define FOG_DISTANCE 3\n" + fog, "/world0/gbuffers_water.fsh").contains(fog.strip()));
+    }
+
+    @Test void distantWaterGetsTheTintAloneWherePacksColorBothTheSame() {
+        String shared = "in vec4 glColor;\nvoid main(){ vec3 tinted = glColor.rgb; }";
+        assertTrue(PackTranslator.sharesWaterTint(shared, shared));
+        // BSL shows the vertex color of distant water itself.
+        assertFalse(PackTranslator.sharesWaterTint(shared, "varying vec4 color;\nvoid main(){ vec4 albedo = color; }"));
+        // Not a vertex color.
+        String other = "void main(){ vec3 tinted = sky.rgb; }";
+        assertFalse(PackTranslator.sharesWaterTint(other, other));
+        String vertex = "out vec4 glColor;\nvoid main(){ glColor = gl_Color; gl_Position = ftransform(); }";
+        String body = PackTranslator.translate(vertex, "in vec4 glColor;\nvoid main(){ gl_FragColor = glColor; }",
+            "#define AMETHYST_WATER_TINT\n", Mode.DH_WATER, List.of(), 330).vertex();
+        assertTrue(body.contains("#define AMETHYST_WATER_TINT"));
+        assertTrue(body.contains("== uint(DH_BLOCK_WATER)) color = vec3(1.0);"));
+    }
+
+    @Test void packsLearnWhoMadeTheGraphicsCard() {
+        assertEquals(Set.of("MC_GL_VENDOR_NVIDIA", "MC_GL_RENDERER_GEFORCE"),
+            PackTranslator.graphicsCard("NVIDIA", "NVIDIA GeForce RTX 4090").keySet());
+        assertEquals(Set.of("MC_GL_VENDOR_AMD", "MC_GL_VENDOR_ATI", "MC_GL_RENDERER_RADEON"),
+            PackTranslator.graphicsCard("AMD", "AMD Radeon RX 9070").keySet());
+        assertEquals(Set.of("MC_GL_VENDOR_INTEL", "MC_GL_RENDERER_INTEL"),
+            PackTranslator.graphicsCard("INTEL", "Intel(R) Arc(TM) B580").keySet());
+        assertEquals(Set.of("MC_GL_VENDOR_OTHER", "MC_GL_RENDERER_OTHER"),
+            PackTranslator.graphicsCard(null, null).keySet());
     }
 
     @Test void aReturnAfterTheNearDiscardIsHeldBackWithIt() {

@@ -38,6 +38,30 @@ final class PackTranslator {
             || near.contains("TransformScreenToWorldPoint") && distant.contains("amethystDistance() * dhFarPlane");
     }
 
+    private static final Pattern COLOR_INPUT = Pattern.compile("\\b(?:in|varying)\\s+(?:\\w+\\s+)*vec[34]\\s+(\\w+)");
+    private static final Pattern COLOR_COPY = Pattern.compile("\\bvec3\\s+(\\w+)\\s*=\\s*(\\w+)\\.rgb\\s*;");
+
+    /**
+     * Whether a pack works out the color of near and of distant water with the same lines, starting from the vertex
+     * color. Near water's is the biome's tint alone, while Distant Horizons multiplies the texture's gray into it:
+     * Complementary, which raises the green to a minimum, made distant water darker and greener, with an edge along the
+     * last chunks. Such packs get the tint alone. Others show the vertex color itself and need the gray in it.
+     */
+    static boolean sharesWaterTint(String near, String distant) {
+        var copies = colorCopies(near);
+        copies.retainAll(colorCopies(distant));
+        return !copies.isEmpty();
+    }
+
+    private static Set<String> colorCopies(String source) {
+        var inputs = new HashSet<String>();
+        COLOR_INPUT.matcher(source).results().forEach(match -> inputs.add(match.group(1)));
+        var copies = new HashSet<String>();
+        COLOR_COPY.matcher(source).results().filter(match -> inputs.contains(match.group(2)))
+            .forEach(match -> copies.add(match.group(1) + "=" + match.group(2)));
+        return copies;
+    }
+
     private static final Pattern DISCARD = Pattern.compile(
         "\\bdiscard\\s*;(\\s*return\\s*;)?");
     /** Every value the frame uniform block holds, in its std140 order. {@link PackUniforms} writes the same. */
@@ -149,10 +173,35 @@ final class PackTranslator {
         return Collections.unmodifiableMap(map);
     }
 
-    /** The standard macros as {@code #define} lines. */
-    static String standardDefineLines() {
+    /**
+     * The macros that name the graphics card, as Iris sets them: packs switch on workarounds for a maker's drivers by
+     * them, such as Complementary's for a crash on AMD. OpenGL calls AMD's cards ATI on Windows, so they get both names.
+     */
+    static Map<String, String> graphicsCard(String vendor, String name) {
+        String maker = vendor == null ? "" : vendor.toUpperCase(Locale.ROOT);
+        String card = name == null ? "" : name.toUpperCase(Locale.ROOT);
+        var map = new LinkedHashMap<String, String>();
+        if (maker.contains("NVIDIA")) {
+            map.put("MC_GL_VENDOR_NVIDIA", "");
+            map.put(card.contains("QUADRO") || card.contains("NVS") ? "MC_GL_RENDERER_QUADRO" : "MC_GL_RENDERER_GEFORCE", "");
+        } else if (maker.contains("AMD")) {
+            map.put("MC_GL_VENDOR_AMD", "");
+            map.put("MC_GL_VENDOR_ATI", "");
+            map.put("MC_GL_RENDERER_RADEON", "");
+        } else if (maker.contains("INTEL")) {
+            map.put("MC_GL_VENDOR_INTEL", "");
+            map.put("MC_GL_RENDERER_INTEL", "");
+        } else {
+            map.put("MC_GL_VENDOR_OTHER", "");
+            map.put("MC_GL_RENDERER_OTHER", "");
+        }
+        return map;
+    }
+
+    /** Macros as {@code #define} lines. */
+    static String defineLines(Map<String, String> defines) {
         var out = new StringBuilder();
-        STANDARD_DEFINES.forEach((name, value) -> out.append("#define ").append(name).append(' ').append(value).append('\n'));
+        defines.forEach((name, value) -> out.append("#define ").append(name).append(' ').append(value).append('\n'));
         return out.toString();
     }
 
@@ -2288,6 +2337,9 @@ final class PackTranslator {
                         vec4 average = textureLod(amethystDistantAtlas, tile, 4.0);
                         vec3 color = average.rgb;
                         #ifdef AMETHYST_DISTANT_CLEAR
+                        #ifdef AMETHYST_WATER_TINT
+                        if (((Quad.y >> 26) & 15u) == uint(DH_BLOCK_WATER)) color = vec3(1.0);
+                        #endif
                         // Distant Horizons passes a see-through block's average opacity; packs draw water by it.
                         return vec4(min(color, vec3(1.0)) * amethystLodColor().rgb, average.a);
                         #endif

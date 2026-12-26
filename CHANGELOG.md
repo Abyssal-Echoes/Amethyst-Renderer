@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.36
+
+- With Complementary and packs built on it, water had another color where the real chunks end.
+- Shader packs learn who made the graphics card, as in Iris, and use their workarounds for AMD and Intel drivers.
+
 ## 0.1.0-alpha.35
 
 - Distant terrain is faster to draw: parts of it that are out of view or behind hills are left out, and each of its
