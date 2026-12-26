@@ -7,6 +7,7 @@
 - Sildur's and MakeUp: seen from high up, the water had an edge where the real chunks end.
 - Cursed Fog: an orange band on distant land at sunset.
 - Super Duper Vanilla: under water, floating specks left thin lines on the surface.
+- Minecraft 26.2: distant water had no color with some shader packs, such as IterationT.
 
 ## 0.1.0-alpha.38
 
