@@ -78,11 +78,34 @@ final class VoxelData {
         return (y * TILE + z) * TILE + x;
     }
 
+    /**
+     * Memory of one thread that is used again. Coding tiles was a quarter of everything allocated while land is read
+     * in, and the pauses to clean that up showed as stutter.
+     */
+    private static final class Scratch {
+        final Int2IntOpenHashMap palette = new Int2IntOpenHashMap();
+        int[] values = new int[256];
+        byte[] raw = new byte[0];
+        byte[] packed = new byte[0];
+
+        Scratch() {
+            palette.defaultReturnValue(-1);
+        }
+
+        byte[] raw(int length) {
+            if (raw.length < length) raw = new byte[length];
+            return raw;
+        }
+    }
+
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
     /** Palette, then indexes compressed with LZ4. A tile of one value is stored as just that value. */
     static byte[] encode(int[] voxels) {
-        var palette = new Int2IntOpenHashMap();
-        palette.defaultReturnValue(-1);
-        var values = new int[Math.min(voxels.length, 65536)];
+        var scratch = SCRATCH.get();
+        var palette = scratch.palette;
+        palette.clear();
+        var values = scratch.values;
         int size = 0;
         int last = voxels.length == 0 ? 0 : voxels[0] + 1;
         for (int voxel : voxels) {
@@ -96,6 +119,7 @@ final class VoxelData {
                     throw new IllegalStateException("Too many voxel values in one tile");
                 }
                 palette.put(voxel, size);
+                if (size == values.length) values = scratch.values = Arrays.copyOf(values, size * 2);
                 values[size++] = voxel;
             }
         }
@@ -103,7 +127,8 @@ final class VoxelData {
             return ByteBuffer.allocate(9).put((byte) 0).putInt(voxels.length).putInt(values[0]).array();
         }
         boolean wide = size > 256;
-        var raw = new byte[voxels.length * (wide ? 2 : 1)];
+        int rawLength = voxels.length * (wide ? 2 : 1);
+        var raw = scratch.raw(rawLength);
         int previous = voxels[0];
         int index = palette.get(previous);
         for (int i = 0; i < voxels.length; i++) {
@@ -119,8 +144,10 @@ final class VoxelData {
             }
         }
         var compressor = LZ4.fastCompressor();
-        var packed = new byte[compressor.maxCompressedLength(raw.length)];
-        int packedLength = compressor.compress(raw, 0, raw.length, packed, 0, packed.length);
+        int most = compressor.maxCompressedLength(rawLength);
+        if (scratch.packed.length < most) scratch.packed = new byte[most];
+        var packed = scratch.packed;
+        int packedLength = compressor.compress(raw, 0, rawLength, packed, 0, most);
         var out = ByteBuffer.allocate(1 + 4 + 4 + 4 * size + 4 + packedLength);
         out.put((byte) (wide ? 2 : 1)).putInt(voxels.length).putInt(size);
         for (int i = 0; i < size; i++) {
@@ -151,8 +178,9 @@ final class VoxelData {
         }
         int packedLength = in.getInt();
         boolean wide = type == 2;
-        var raw = new byte[count * (wide ? 2 : 1)];
-        LZ4.fastDecompressor().decompress(data, in.position(), raw, 0, raw.length);
+        int rawLength = count * (wide ? 2 : 1);
+        var raw = SCRATCH.get().raw(rawLength);
+        LZ4.fastDecompressor().decompress(data, in.position(), raw, 0, rawLength);
         if (wide) {
             for (int i = 0; i < count; i++) {
                 voxels[i] = values[(raw[2 * i] & 0xff) | (raw[2 * i + 1] & 0xff) << 8];

@@ -151,6 +151,31 @@ final class Voxelizer {
         int number(Holder<Biome> biome);
     }
 
+    /** Memory of one thread that is used again for every chunk. */
+    private static final class Scratch {
+        byte[] emission = new byte[0];
+        byte[] sky;
+        byte[] block;
+        int[] queue;
+        boolean[] hidden;
+        byte[] kinds;
+
+        static Scratch of(int volume) {
+            var scratch = SCRATCH.get();
+            if (scratch.emission.length != volume) {
+                scratch.emission = new byte[volume];
+                scratch.sky = new byte[volume];
+                scratch.block = new byte[volume];
+                scratch.queue = new int[volume];
+                scratch.hidden = new boolean[volume];
+                scratch.kinds = new byte[volume];
+            }
+            return scratch;
+        }
+    }
+
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
     /**
      * Converts sections, lowest first, of a world {@code height} blocks tall with its sea {@code sea} blocks above
      * its floor. Missing sections are air.
@@ -159,7 +184,8 @@ final class Voxelizer {
     static int[] voxelize(LevelChunkSection[] sections, int height, int sea, BiomeNumbers biomes) {
         int layer = 256;
         var voxels = new int[layer * height];
-        var emission = new byte[voxels.length];
+        var emission = Scratch.of(voxels.length).emission;
+        Arrays.fill(emission, (byte) 0);
         var known = new IdentityHashMap<Holder<Biome>, Integer>();
         var cellBiomes = new int[64];
         for (int s = 0; s < sections.length && s * 16 < height; s++) {
@@ -171,6 +197,8 @@ final class Voxelizer {
                 var biome = SectionBiomes.biome(section, i & 3, i >> 4, i >> 2 & 3);
                 cellBiomes[i] = known.computeIfAbsent(biome, biomes::number);
             }
+            BlockState last = null;
+            int data = 0;
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
@@ -178,7 +206,10 @@ final class Voxelizer {
                         if (blockState.isAir()) {
                             continue;
                         }
-                        int data = info(Block.getId(blockState));
+                        if (blockState != last) {
+                            last = blockState;
+                            data = info(Block.getId(blockState));
+                        }
                         int state = (data & 0x1FFFF) - 1;
                         int index = ((s * 16 + y) * 16 + z) * 16 + x;
                         emission[index] = (byte) (data >> 23 & 15);
@@ -195,10 +226,6 @@ final class Voxelizer {
         return voxels;
     }
 
-    private static boolean opaque(int voxel) {
-        return opacity(VoxelData.state(voxel)) == 3;
-    }
-
     /** The light lost entering a voxel, at least 1; 16 when light cannot enter. */
     private static int cost(int voxel) {
         int state = VoxelData.state(voxel);
@@ -213,25 +240,47 @@ final class Voxelizer {
         return dampening >= 15 ? 16 : Math.max(1, dampening);
     }
 
+    /** In {@link #kinds}: light cannot pass, and light from the sky falls through without loss. Below them the cost. */
+    private static final int OPAQUE = 32, DOWN = 64, COST = 31;
+
+    /**
+     * What light and hiding need to know of each voxel. Both ask many times about every one, and looking its state up
+     * each time was half of the work of converting a chunk; neighboring voxels are mostly alike.
+     */
+    private static byte[] kinds(int[] voxels) {
+        var kinds = Scratch.of(voxels.length).kinds;
+        int last = 0;
+        byte kind = 1 | DOWN;
+        for (int i = 0; i < voxels.length; i++) {
+            int state = voxels[i] >>> 16;
+            if (state != last) {
+                last = state;
+                boolean down = state == 0 || state != VoxelData.FILL_STATE && (info(state) >> 27 & 1) != 0;
+                kind = (byte) (cost(voxels[i]) | (state != 0 && opacity(state) == 3 ? OPAQUE : 0) | (down ? DOWN : 0));
+            }
+            kinds[i] = kind;
+        }
+        return kinds;
+    }
+
     /** Sky light falls straight down without loss through clear blocks, then spreads; block light spreads. */
     static void light(int[] voxels, byte[] emission, int height, int sea) {
-        var sky = new byte[voxels.length];
-        var queue = new int[voxels.length];
+        var scratch = Scratch.of(voxels.length);
+        var sky = scratch.sky;
+        var queue = scratch.queue;
+        var kinds = kinds(voxels);
+        Arrays.fill(sky, (byte) 0);
         int tail = 0;
         for (int column = 0; column < 256; column++) {
             int level = 15;
             for (int y = height - 1; y >= 0; y--) {
                 int i = y * 256 + column;
-                int voxel = voxels[i];
-                if (VoxelData.solid(voxel)) {
-                    if (opaque(voxel)) {
-                        break;
-                    }
-                    int state = VoxelData.state(voxel);
-                    boolean down = state != VoxelData.FILL_STATE && (info(state) >> 27 & 1) != 0;
-                    if (!down) {
-                        level -= cost(voxel);
-                    }
+                int kind = kinds[i];
+                if ((kind & OPAQUE) != 0) {
+                    break;
+                }
+                if ((kind & DOWN) == 0) {
+                    level -= kind & COST;
                 }
                 if (level <= 0) {
                     break;
@@ -240,9 +289,10 @@ final class Voxelizer {
                 queue[tail++] = i;
             }
         }
-        flood(voxels, sky, queue, tail, height);
+        flood(kinds, sky, queue, tail, height);
         openBelow(voxels, sky, height, sea);
-        var block = new byte[voxels.length];
+        var block = scratch.block;
+        Arrays.fill(block, (byte) 0);
         tail = 0;
         if (emission != null) {
             for (int i = 0; i < voxels.length; i++) {
@@ -252,10 +302,10 @@ final class Voxelizer {
                 }
             }
         }
-        flood(voxels, block, queue, tail, height);
+        flood(kinds, block, queue, tail, height);
         for (int i = 0; i < voxels.length; i++) {
             int voxel = voxels[i];
-            if (VoxelData.solid(voxel) && opaque(voxel)) {
+            if ((kinds[i] & OPAQUE) != 0) {
                 continue;
             }
             // Air the sky cannot reach is a cave or a room: never seen from far away, even when lava lights it.
@@ -292,7 +342,7 @@ final class Voxelizer {
     }
 
     /** Spreads light outward from the queued voxels, losing each voxel's cost per step. */
-    private static void flood(int[] voxels, byte[] light, int[] queue, int tail, int height) {
+    private static void flood(byte[] kinds, byte[] light, int[] queue, int tail, int height) {
         int head = 0;
         while (head < tail) {
             int i = queue[head++];
@@ -303,17 +353,17 @@ final class Voxelizer {
             int x = i & 15;
             int z = i >> 4 & 15;
             int y = i >> 8;
-            if (x > 0) tail = spread(voxels, light, queue, tail, i - 1, level);
-            if (x < 15) tail = spread(voxels, light, queue, tail, i + 1, level);
-            if (z > 0) tail = spread(voxels, light, queue, tail, i - 16, level);
-            if (z < 15) tail = spread(voxels, light, queue, tail, i + 16, level);
-            if (y > 0) tail = spread(voxels, light, queue, tail, i - 256, level);
-            if (y < height - 1) tail = spread(voxels, light, queue, tail, i + 256, level);
+            if (x > 0) tail = spread(kinds, light, queue, tail, i - 1, level);
+            if (x < 15) tail = spread(kinds, light, queue, tail, i + 1, level);
+            if (z > 0) tail = spread(kinds, light, queue, tail, i - 16, level);
+            if (z < 15) tail = spread(kinds, light, queue, tail, i + 16, level);
+            if (y > 0) tail = spread(kinds, light, queue, tail, i - 256, level);
+            if (y < height - 1) tail = spread(kinds, light, queue, tail, i + 256, level);
         }
     }
 
-    private static int spread(int[] voxels, byte[] light, int[] queue, int tail, int i, int level) {
-        int next = level - cost(voxels[i]);
+    private static int spread(byte[] kinds, byte[] light, int[] queue, int tail, int i, int level) {
+        int next = level - (kinds[i] & COST);
         if (next > light[i]) {
             light[i] = (byte) next;
             if (tail < queue.length) {
@@ -340,23 +390,25 @@ final class Voxelizer {
             lowestTop = Math.min(lowestTop, top);
         }
         int safeBorder = lowestTop - 2;
-        var hidden = new boolean[voxels.length];
+        var kinds = kinds(voxels);
+        var hidden = Scratch.of(voxels.length).hidden;
+        Arrays.fill(hidden, false);
         for (int y = 0; y < height; y++) {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {
                     int i = (y * 16 + z) * 16 + x;
-                    if (!VoxelData.solid(voxels[i]) || voxels[i] == VoxelData.FILL || !opaque(voxels[i])) {
+                    if ((kinds[i] & OPAQUE) == 0 || voxels[i] == VoxelData.FILL) {
                         continue;
                     }
                     boolean border = x == 0 || x == 15 || z == 0 || z == 15;
                     if (border && y >= safeBorder) {
                         continue;
                     }
-                    if (y == height - 1 || !opaqueAt(voxels, i + 256) || y > 0 && !opaqueAt(voxels, i - 256)) {
+                    if (y == height - 1 || !opaqueAt(kinds, i + 256) || y > 0 && !opaqueAt(kinds, i - 256)) {
                         continue;
                     }
-                    if ((x == 0 || opaqueAt(voxels, i - 1)) && (x == 15 || opaqueAt(voxels, i + 1))
-                            && (z == 0 || opaqueAt(voxels, i - 16)) && (z == 15 || opaqueAt(voxels, i + 16))) {
+                    if ((x == 0 || opaqueAt(kinds, i - 1)) && (x == 15 || opaqueAt(kinds, i + 1))
+                            && (z == 0 || opaqueAt(kinds, i - 16)) && (z == 15 || opaqueAt(kinds, i + 16))) {
                         hidden[i] = true;
                     }
                 }
@@ -369,7 +421,7 @@ final class Voxelizer {
         }
     }
 
-    private static boolean opaqueAt(int[] voxels, int i) {
-        return VoxelData.solid(voxels[i]) && opaque(voxels[i]);
+    private static boolean opaqueAt(byte[] kinds, int i) {
+        return (kinds[i] & OPAQUE) != 0;
     }
 }

@@ -10,7 +10,6 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
-import java.util.Set;
 import java.util.function.DoubleBinaryOperator;
 import org.junit.jupiter.api.Test;
 
@@ -57,7 +56,7 @@ class SkylineTest {
     @Test
     void hidesOnlyWhatNoLineReaches() {
         var random = new Random(11);
-        int hiddenUnits = 0;
+        int hiddenUnits = 0, hiddenSquares = 0;
         for (int world = 0; world < 12; world++) {
             double steep = 20 + random.nextInt(90), a = random.nextDouble() * 6, b = random.nextDouble() * 6;
             DoubleBinaryOperator hills = (x, z) -> 80 + steep * Math.sin(x / 190 + a) * Math.cos(z / 230 + b)
@@ -78,12 +77,16 @@ class SkylineTest {
             var skyline = new Skyline();
             skyline.begin(cx, cy, cz, slack);
             var hidden = skyline.hidden(new ArrayList<>(units.values()));
-            hiddenUnits += hidden.size();
-            for (var key : hidden) {
+            for (var key : hidden.keySet()) {
+                int squares = hidden.get(key);
+                if (squares == MeshCells.ALL) hiddenUnits++;
+                else hiddenSquares += Integer.bitCount(squares);
                 var unit = units.get(key);
                 double cell = key.size() / (double) SIDE;
                 for (int i = 0; i < 500; i++) {
                     int c = random.nextInt(SIDE * SIDE);
+                    int part = SIDE / MeshCells.SIDE;
+                    if ((squares & 1 << c / SIDE / part * MeshCells.SIDE + c % SIDE / part) == 0) continue;
                     var to = new double[] {key.x() * (double) key.size() + (c % SIDE + random.nextDouble()) * cell,
                         unit.relief().top()[c] - 0.01, key.z() * (double) key.size() + (c / SIDE + random.nextDouble()) * cell};
                     double turn = random.nextDouble() * Math.PI * 2, lift = random.nextDouble() * 2 - 1;
@@ -94,6 +97,7 @@ class SkylineTest {
             }
         }
         assertTrue(hiddenUnits > 100, "units hidden: " + hiddenUnits);
+        assertTrue(hiddenSquares > 300, "squares hidden: " + hiddenSquares);
     }
 
     @Test
@@ -102,7 +106,10 @@ class SkylineTest {
         var land = unit(0, 6, 0, (x, z) -> 60);
         var skyline = new Skyline();
         skyline.begin(64, 80, 64, 0.5);
-        assertEquals(Set.of(land.key()), skyline.hidden(List.of(land, wall)));
+        var hidden = skyline.hidden(List.of(land, wall));
+        assertEquals(MeshCells.ALL, hidden.get(land.key()));
+        // The front of the wall hides its own back, and only that.
+        assertEquals(0, hidden.get(wall.key()) & 0x0110);
         var fading = new Skyline.Entry(wall.key(), wall.relief(), wall.highest(), false);
         skyline.begin(64, 80, 64, 0.5);
         assertTrue(skyline.hidden(List.of(land, fading)).isEmpty());

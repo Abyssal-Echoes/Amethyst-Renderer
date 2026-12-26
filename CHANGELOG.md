@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.35
+
+- Distant terrain is faster to draw: parts of it that are out of view or behind hills are left out, and each of its
+  faces costs the graphics card less.
+- Making the real chunks around the player in advance slows the game down less. They take a little longer to appear.
+
 ## 0.1.0-alpha.34
 
 - Opening a world crashed with Lithium installed.

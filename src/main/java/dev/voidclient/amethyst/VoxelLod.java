@@ -101,6 +101,10 @@ final class VoxelLod implements AutoCloseable {
         double distance;
         GpuBuffer buffer;
         int[] starts;
+        MeshCells cells;
+        /** The solid faces to draw this frame: a first face and a count each. */
+        int[] ranges;
+        int rangeCount;
         int minY;
         int maxY;
         Skyline.Relief relief;
@@ -125,7 +129,7 @@ final class VoxelLod implements AutoCloseable {
         }
     }
 
-    private record Result(int generation, Unit unit, Inputs inputs, LodMesher.Mesh mesh, Skyline.Relief relief) {}
+    private record Result(int generation, Unit unit, Inputs inputs, LodMesher.Mesh mesh, MeshCells cells, Skyline.Relief relief) {}
 
     private final HashMap<Key, Unit> units = new HashMap<>();
     private final ConcurrentLinkedQueue<Result> results = new ConcurrentLinkedQueue<>();
@@ -542,6 +546,7 @@ final class VoxelLod implements AutoCloseable {
             builds++;
             BUILDER.execute(() -> {
                 LodMesher.Mesh mesh = null;
+                MeshCells cells = null;
                 Skyline.Relief relief = null;
                 try {
                     var key = unit.key;
@@ -564,11 +569,12 @@ final class VoxelLod implements AutoCloseable {
                         }
                     }
                     relief = Skyline.relief(mesh, ground, inputs.hidden, inputs.shape != null, key.level, store.minY);
+                    cells = new MeshCells(mesh, key.level);
                 } catch (RuntimeException exception) {
                     LoggerFactory.getLogger("Amethyst Renderer").warn("Could not build voxel terrain {}", unit.key,
                         exception);
                 } finally {
-                    results.add(new Result(owner, unit, inputs, mesh, relief));
+                    results.add(new Result(owner, unit, inputs, mesh, cells, relief));
                 }
             });
         }
@@ -591,7 +597,7 @@ final class VoxelLod implements AutoCloseable {
             }
             var before = unit.built;
             unit.built = result.inputs;
-            if (result.mesh == null) continue;
+            if (result.cells == null) continue;
             var mesh = result.mesh;
             boolean first = unit.buffer == null;
             // Keep the old surface while new details arrive. Never retain a mask covering normal chunks.
@@ -603,6 +609,7 @@ final class VoxelLod implements AutoCloseable {
                 old.built = before;
                 old.buffer = unit.buffer;
                 old.starts = unit.starts;
+                old.cells = unit.cells;
                 old.minY = unit.minY;
                 old.maxY = unit.maxY;
                 transitionBytes += old.buffer.size();
@@ -615,17 +622,18 @@ final class VoxelLod implements AutoCloseable {
             if (mesh.count() == 0) {
                     continue;
             }
-            int bytes = mesh.quads().length * Integer.BYTES;
+            int bytes = result.cells.quads.length * Integer.BYTES;
             if (staging == null || staging.capacity() < bytes) {
                 staging = ByteBuffer.allocateDirect(Math.max(bytes, 1 << 20)).order(ByteOrder.nativeOrder());
             }
             staging.clear();
-            staging.asIntBuffer().put(mesh.quads());
+            staging.asIntBuffer().put(result.cells.quads);
             staging.limit(bytes);
             if (first) unit.appeared = now;
             unit.buffer = takeBuffer(bytes);
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(unit.buffer.slice(0L, bytes), staging);
             unit.starts = mesh.starts();
+            unit.cells = result.cells;
             unit.minY = mesh.minY();
             unit.maxY = mesh.maxY();
             unit.relief = result.relief;
@@ -666,6 +674,7 @@ final class VoxelLod implements AutoCloseable {
             unit.buffer = null;
         }
         unit.starts = null;
+        unit.cells = null;
     }
 
     /** Returns whether every chunk just outside normal terrain is known and drawn. */
@@ -798,8 +807,9 @@ final class VoxelLod implements AutoCloseable {
 
     private static final ExecutorService LOOKOUT = Executors.newSingleThreadExecutor(runnable ->
         Thread.ofPlatform().name("Amethyst skyline").daemon(true).unstarted(runnable));
-    /** The units nearer ground hides from everywhere within {@code reach} of a point. */
-    private record Outlook(int generation, double x, double y, double z, double reach, HashSet<Unit> hidden) {
+    /** The units nearer ground hides from everywhere within {@code reach} of a point, by the {@link MeshCells} it hides. */
+    private record Outlook(int generation, double x, double y, double z, double reach,
+            HashMap<Unit, Integer> hidden) {
         boolean holds(double toX, double toY, double toZ) {
             double dx = toX - x, dy = toY - y, dz = toZ - z;
             return dx * dx + dy * dy + dz * dz <= reach * reach;
@@ -870,11 +880,11 @@ final class VoxelLod implements AutoCloseable {
             try {
                 // A little more than promised, for the view that sways as the player walks.
                 skyline.begin(atX, atY, atZ, reach + 0.15);
-                var hidden = new HashSet<Unit>();
-                for (var key : skyline.hidden(entries)) {
+                var hidden = new HashMap<Unit, Integer>();
+                skyline.hidden(entries).forEach((key, squares) -> {
                     var unit = byKey.get(key);
-                    if (unit != null) hidden.add(unit);
-                }
+                    if (unit != null) hidden.put(unit, squares);
+                });
                 found = new Outlook(owner, atX, atY, atZ, reach, hidden);
             } catch (RuntimeException exception) {
                 LoggerFactory.getLogger("Amethyst Renderer").warn("Could not tell which terrain is hidden", exception);
@@ -922,7 +932,7 @@ final class VoxelLod implements AutoCloseable {
         if (unit.buffer == null) {
             return;
         }
-        if (outlookHolds && unit.outgoing == null && outlook.hidden.contains(unit)) {
+        if (outlookHolds && unit.outgoing == null && outlook.hidden.getOrDefault(unit, 0) == MeshCells.ALL) {
             hiddenUnits++;
             return;
         }
@@ -944,6 +954,8 @@ final class VoxelLod implements AutoCloseable {
         if (x + size > 0) faces |= 16;
         if (x < 0) faces |= 32;
         unit.faces = faces;
+        int behind = outlookHolds && unit.outgoing == null ? outlook.hidden.getOrDefault(unit, 0) : 0;
+        choose(unit, MeshCells.ALL & ~behind, view, x, cameraY - minY, z, minY);
         unit.fade = fade;
         unit.offset.set((float) x, (float) (minY - cameraY), (float) z);
         unit.transform = RenderSystem.getDynamicUniforms().writeTransform(drawRotation, drawLight,
@@ -952,6 +964,7 @@ final class VoxelLod implements AutoCloseable {
             var old = unit.outgoing;
             old.offset.set(unit.offset);
             old.faces = faces | 3;
+            choose(old, MeshCells.ALL, view, x, cameraY - minY, z, minY);
             old.far = unit.far;
             old.hiddenEdges = unit.hiddenEdges;
             old.handedOver = unit.handedOver;
@@ -1011,24 +1024,32 @@ final class VoxelLod implements AutoCloseable {
         pass.setIndexBuffer(indices.getBuffer(INDEX_QUADS * 6), indices.type());
     }
 
-    /** The unit's solid faces that can be seen from here. Neighboring groups of them share one draw. */
-    private static void drawSolid(RenderPass pass, Unit unit, String faces) {
-        boolean bound = false;
-        int first = -1;
-        for (int direction = 0; direction <= 6; direction++) {
-            if (direction < 6 && unit.starts[direction + 1] == unit.starts[direction]) continue;
-            if (direction < 6 && (unit.faces & 1 << direction) != 0) {
-                if (first < 0) first = unit.starts[direction];
-            } else if (first >= 0) {
-                if (!bound) {
-                    pass.setUniform("DynamicTransforms", unit.transform);
-                    pass.setUniform(faces, unit.buffer);
-                    bound = true;
-                }
-                drawFaces(pass, first, unit.starts[direction] - first);
-                first = -1;
+    /** Works out which of a unit's solid faces to draw this frame, by the squares of it that may be seen. */
+    private static void choose(Unit unit, int shown, HorizonView view, double x, double height, double z,
+            int floor) {
+        if (unit.ranges == null) unit.ranges = new int[MeshCells.ROOM];
+        double size = unit.key.size();
+        var cells = unit.cells;
+        // Checking the squares of a small mesh would take longer than drawing them.
+        if (unit.starts[6] > MeshCells.GAP
+                && !view.holds(x, unit.minY - floor - height, z, x + size, unit.maxY - floor - height, z + size)) {
+            double side = size / MeshCells.SIDE;
+            for (int i = 0; i < MeshCells.COUNT; i++) {
+                if ((shown & 1 << i) == 0 || cells.high[i] < cells.low[i]) continue;
+                double cellX = x + i % MeshCells.SIDE * side, cellZ = z + i / MeshCells.SIDE * side;
+                if (!view.isVisible(cellX, cells.low[i] - height, cellZ, cellX + side, cells.high[i] - height,
+                        cellZ + side)) shown &= ~(1 << i);
             }
         }
+        unit.rangeCount = cells.ranges(x, height, z, size, unit.faces, shown, unit.ranges);
+    }
+
+    /** The unit's solid faces that can be seen from here. */
+    private static void drawSolid(RenderPass pass, Unit unit, String faces) {
+        if (unit.rangeCount == 0) return;
+        pass.setUniform("DynamicTransforms", unit.transform);
+        pass.setUniform(faces, unit.buffer);
+        for (int i = 0; i < unit.rangeCount; i += 2) drawFaces(pass, unit.ranges[i], unit.ranges[i + 1]);
     }
 
     /** See-through faces, farthest units first, so nearer water blends over farther water. */

@@ -83,6 +83,17 @@ final class HorizonView {
         }
     }
 
+    /** Whether all of a box is in view, so that nothing in it needs a check of its own. */
+    boolean holds(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        for (var plane : planes) {
+            double x = plane.x >= 0 ? minX : maxX;
+            double y = plane.y >= 0 ? minY : maxY;
+            double z = plane.z >= 0 ? minZ : maxZ;
+            if (plane.x * x + plane.y * y + plane.z * z + plane.w < 0) return false;
+        }
+        return true;
+    }
+
     boolean isVisible(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         for (var plane : planes) {
             double x = plane.x >= 0 ? maxX : minX;

@@ -53,6 +53,10 @@ final class VoxelStore implements AutoCloseable {
     private final LongOpenHashSet chunks = new LongOpenHashSet();
     /** Decoded tiles the worker changed recently. Worker thread only. */
     private final List<Long2ObjectLinkedOpenHashMap<int[]>> cache = new ArrayList<>();
+    /** By level, a tile that fell out of the cache, whose memory the next one takes. Worker thread only. */
+    private final int[][] dropped = new int[VoxelData.LEVELS][];
+    /** By level, where a coarser tile is put together. Worker thread only. */
+    private final int[][] building = new int[VoxelData.LEVELS][];
     private volatile boolean closed;
     private volatile int pending;
     /** Coarser tiles waiting to be rebuilt, by level, so a burst of chunks rewrites each once. Worker only. */
@@ -430,7 +434,9 @@ final class VoxelStore implements AutoCloseable {
             for (long key : dirty) {
                 int tileX = ChunkPos.getX(key);
                 int tileZ = ChunkPos.getZ(key);
-                var built = new int[VoxelData.tileVolume(worldHeight, level)];
+                if (building[level] == null) building[level] = new int[VoxelData.tileVolume(worldHeight, level)];
+                var built = building[level];
+                Arrays.fill(built, 0);
                 for (int quarter = 0; quarter < 4; quarter++) {
                     int childX = tileX * 2 + (quarter & 1);
                     int childZ = tileZ * 2 + (quarter >> 1);
@@ -460,7 +466,13 @@ final class VoxelStore implements AutoCloseable {
     private int[] cached(int level, int tileX, int tileZ, int volume) {
         var tile = cachedOrNull(level, tileX, tileZ);
         if (tile == null) {
-            tile = new int[volume];
+            tile = dropped[level];
+            dropped[level] = null;
+            if (tile == null || tile.length != volume) {
+                tile = new int[volume];
+            } else {
+                Arrays.fill(tile, 0);
+            }
             remember(level, ChunkPos.pack(tileX, tileZ), tile);
         }
         return tile;
@@ -471,8 +483,9 @@ final class VoxelStore implements AutoCloseable {
         var map = cache.get(level);
         var tile = map.getAndMoveToLast(key);
         if (tile == null) {
-            tile = read(level, tileX, tileZ, null);
+            tile = read(level, tileX, tileZ, dropped[level]);
             if (tile != null) {
+                if (tile == dropped[level]) dropped[level] = null;
                 remember(level, key, tile);
             }
         }
@@ -483,7 +496,7 @@ final class VoxelStore implements AutoCloseable {
         var map = cache.get(level);
         map.putAndMoveToLast(key, tile);
         while (map.size() > CACHED_TILES) {
-            map.removeFirst();
+            dropped[level] = map.removeFirst();
         }
     }
 

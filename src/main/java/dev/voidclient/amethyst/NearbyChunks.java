@@ -16,7 +16,11 @@ import org.slf4j.LoggerFactory;
 final class NearbyChunks implements AutoCloseable {
     /** Chunks along one side of the squares made at once, twice as many as the finest units have. */
     private static final int SIDE = 16;
-    private static final int THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 6, 1, 3);
+    /**
+     * More of them take the processor's fast cores from the thread that draws: a third one made a fifth more chunks a
+     * second and cost a tenth of the frame rate.
+     */
+    private static final int THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 8, 1, 2);
     private static final AtomicInteger MADE = new AtomicInteger();
 
     private final ServerLevel level;

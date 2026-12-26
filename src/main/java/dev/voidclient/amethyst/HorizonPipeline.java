@@ -246,10 +246,13 @@ public final class HorizonPipeline {
         #include <minecraft:projection.glsl>
 
         uniform usamplerBuffer Faces;
-        layout(location = 0) flat out uvec4 material;
+        // Millions of small faces: every number handed to the fragments costs more than reading the face again there.
+        layout(location = 0) flat out uint quadIndex;
         layout(location = 1) out float vertexDistance;
         layout(location = 2) out vec2 voxelUv;
+        #ifdef TRANSLUCENT
         layout(location = 3) out vec2 cell;
+        #endif
         const vec3 NORMAL[6] = vec3[6](vec3(0, -1, 0), vec3(0, 1, 0), vec3(0, 0, -1), vec3(0, 0, 1),
             vec3(-1, 0, 0), vec3(1, 0, 0));
 
@@ -295,9 +298,11 @@ public final class HorizonPipeline {
             }
             gl_Position = ProjMat * (ModelViewMat * vec4(position, 1.0));
             vertexDistance = length(position);
+        #ifdef TRANSLUCENT
             cell = amethystCellOf(Quad, position.xz - ModelOffset.xz);
+        #endif
 
-            material = Quad;
+            quadIndex = uint(gl_VertexIndex >> 2);
         }
         """;
     static final String VOXEL_FRAGMENT = """
@@ -311,21 +316,41 @@ public final class HorizonPipeline {
         uniform sampler2D Sampler0;
 
         uniform sampler2D Sampler2;
-        layout(location = 0) flat in uvec4 material;
+        uniform usamplerBuffer Faces;
+        layout(location = 0) flat in uint quadIndex;
         layout(location = 1) in float vertexDistance;
         layout(location = 2) in vec2 voxelUv;
+        #ifdef TRANSLUCENT
         layout(location = 3) in vec2 cell;
+        #endif
         const float SHADE[6] = float[6](0.5, 1.0, 0.8, 0.8, 0.6, 0.6);
 
         layout(location = 0) out vec4 fragColor;
 
-        """ + FADE + HAND_OVER + FOG_RANGE + """
+        """ + FADE + HAND_OVER + SHARED_EDGE + FOG_RANGE + """
+        #ifndef TRANSLUCENT
+        // Where on its unit the pixel lies, in blocks, from the texture position the vertices give.
+        vec2 amethystPlace(uvec4 q, vec2 uv) {
+            if ((q.y >> 31) != 0u) return uv * 4.0;
+            uint face = (q.x >> 23) & 7u;
+            float inset = float((q.x >> 26) & 15u) / 16.0;
+            vec2 at = vec2(float(q.x & 127u), float((q.x >> 16) & 127u));
+            vec2 place = face <= 1u ? uv : face <= 3u ? vec2(uv.x, face == 3u ? at.y + 1.0 : at.y)
+                : vec2(face == 5u ? at.x + 1.0 : at.x, uv.x);
+            vec2 normal = face == 2u ? vec2(0.0, -1.0) : face == 3u ? vec2(0.0, 1.0) : face == 4u ? vec2(-1.0, 0.0)
+                : face == 5u ? vec2(1.0, 0.0) : vec2(0.0);
+            return place * TextureMat[0][0] - normal * inset;
+        }
+        #endif
         void main() {
             amethystFade(TextureMat[0][2], TextureMat[0][3], vertexDistance);
+            uvec4 material = texelFetch(Faces, int(quadIndex));
         #ifdef TRANSLUCENT
             amethystHandOver(TextureMat[2], cell);
         #else
-            amethystHandOver(TextureMat[3], cell);
+            if (TextureMat[3] != vec4(0.0)) {
+                amethystHandOver(TextureMat[3], amethystCellOf(material, amethystPlace(material, voxelUv)));
+            }
         #endif
             // Lighting is constant across the face. Decode only surviving fragments.
             uint a = material.x, b = material.y, face = (a >> 23) & 7u;

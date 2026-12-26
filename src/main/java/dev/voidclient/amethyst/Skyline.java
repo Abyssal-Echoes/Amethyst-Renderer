@@ -7,7 +7,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 /**
  * How high the ground stands in every direction around the camera, so that distant units wholly behind nearer hills
@@ -173,10 +173,14 @@ final class Skyline {
         if (!measure(minX, minZ, size, size, false)) return true;
         // Most units show at their highest point, and most hidden ones hide it as well.
         if (!over(highest)) return false;
-        if (relief == null) return true;
+        return relief == null || shows(minX, minZ, size, relief, 0, 0, SIDE);
+    }
+
+    /** Whether anything of a square of a unit's cells may be seen. */
+    private boolean shows(double minX, double minZ, double size, Relief relief, int fromX, int fromZ, int side) {
         double cell = size / SIDE;
-        for (int z = 0; z < SIDE; z++) {
-            for (int x = 0; x < SIDE; x++) {
+        for (int z = fromZ; z < fromZ + side; z++) {
+            for (int x = fromX; x < fromX + side; x++) {
                 float top = relief.top[z * SIDE + x];
                 if (top == NONE) continue;
                 if (!measure(minX + x * cell, minZ + z * cell, cell, cell, false) || over(top)) return true;
@@ -199,15 +203,18 @@ final class Skyline {
      * of sight as well: a direction along the border between two is not wholly inside either.
      */
     void add(double minX, double minZ, double size, Relief relief) {
-        if (relief == null) return;
+        if (relief != null) add(minX, minZ, size, relief, 0, 0, SIDE);
+    }
+
+    private void add(double minX, double minZ, double size, Relief relief, int fromX, int fromZ, int side) {
         double cell = size / SIDE;
         boolean alongX = Math.abs(minX + size / 2 - cameraX) > Math.abs(minZ + size / 2 - cameraZ);
         var ground = relief.ground;
-        for (int z = 0; z < SIDE; z++) {
-            for (int x = 0; x < SIDE; x++) {
+        for (int z = fromZ; z < fromZ + side; z++) {
+            for (int x = fromX; x < fromX + side; x++) {
                 float height = ground[z * SIDE + x];
                 if (height == NONE) continue;
-                boolean inside = alongX ? z + 1 < SIDE : x + 1 < SIDE;
+                boolean inside = alongX ? z + 1 < fromZ + side : x + 1 < fromX + side;
                 float both = inside ? Math.min(height, ground[alongX ? (z + 1) * SIDE + x : z * SIDE + x + 1]) : NONE;
                 double cellX = minX + x * cell, cellZ = minZ + z * cell;
                 if (both != NONE) raise(cellX, cellZ, alongX ? cell : cell * 2, alongX ? cell * 2 : cell, both);
@@ -228,8 +235,11 @@ final class Skyline {
     /** A unit to ask about; one that only stands in the way of others is not drawn in full yet, and hides nothing. */
     record Entry(VoxelLod.Key key, Relief relief, float highest, boolean whole) {}
 
-    /** The units out of sight behind others of the list, for any camera within the slack given to {@link #begin}. */
-    Set<VoxelLod.Key> hidden(List<Entry> entries) {
+    /**
+     * The units with parts out of sight behind others of the list or their own ground, for any camera within the slack
+     * given to {@link #begin}, and which of their {@link MeshCells} those are.
+     */
+    Map<VoxelLod.Key, Integer> hidden(List<Entry> entries) {
         var units = new HashMap<VoxelLod.Key, Entry>(entries.size() * 2);
         var roots = new HashSet<VoxelLod.Key>();
         for (var entry : entries) {
@@ -243,18 +253,25 @@ final class Skyline {
         int x = (int) Math.floor(cameraX / size), z = (int) Math.floor(cameraZ / size);
         var order = new ArrayList<>(roots);
         order.sort(Comparator.comparingInt(key -> Math.abs(key.x() - x) + Math.abs(key.z() - z)));
-        var hidden = new HashSet<VoxelLod.Key>();
+        var hidden = new HashMap<VoxelLod.Key, Integer>();
         for (var root : order) ask(root, units, hidden);
         return hidden;
     }
 
-    private void ask(VoxelLod.Key key, HashMap<VoxelLod.Key, Entry> units, Set<VoxelLod.Key> hidden) {
+    private void ask(VoxelLod.Key key, HashMap<VoxelLod.Key, Entry> units, Map<VoxelLod.Key, Integer> hidden) {
         double size = key.size();
         var entry = units.get(key);
         if (entry != null) {
             // What cannot be seen itself hides nothing more either.
-            if (!shows(key.x() * size, key.z() * size, size, entry.relief, entry.highest)) hidden.add(key);
-            else if (entry.whole) add(key.x() * size, key.z() * size, size, entry.relief);
+            double minX = key.x() * size, minZ = key.z() * size;
+            if (!shows(minX, minZ, size, entry.relief, entry.highest)) {
+                hidden.put(key, MeshCells.ALL);
+            } else if (entry.relief != null) {
+                int squares = askSquares(minX, minZ, size, entry, 0, 0, SIDE);
+                if (squares != 0) hidden.put(key, squares);
+                // Once more as one, for the directions along the borders of its squares.
+                if (entry.whole) add(minX, minZ, size, entry.relief);
+            }
             return;
         }
         if (key.level() == 0) return;
@@ -263,5 +280,24 @@ final class Skyline {
             int i = first ^ turned;
             ask(new VoxelLod.Key(key.level() - 1, key.x() * 2 + (i & 1), key.z() * 2 + (i >> 1)), units, hidden);
         }
+    }
+
+    /** Asks about the squares of a unit that shows, from the nearest outward as well; returns the ones that do not. */
+    private int askSquares(double minX, double minZ, double size, Entry entry, int fromX, int fromZ, int side) {
+        if (side > SIDE / MeshCells.SIDE) {
+            int half = side / 2, squares = 0;
+            int first = (cameraX >= minX + (fromX + half) * size / SIDE ? 1 : 0)
+                | (cameraZ >= minZ + (fromZ + half) * size / SIDE ? 2 : 0);
+            for (int turned = 0; turned < 4; turned++) {
+                int i = first ^ turned;
+                squares |= askSquares(minX, minZ, size, entry, fromX + (i & 1) * half, fromZ + (i >> 1) * half, half);
+            }
+            return squares;
+        }
+        if (!shows(minX, minZ, size, entry.relief, fromX, fromZ, side)) {
+            return 1 << fromZ / side * MeshCells.SIDE + fromX / side;
+        }
+        if (entry.whole) add(minX, minZ, size, entry.relief, fromX, fromZ, side);
+        return 0;
     }
 }
