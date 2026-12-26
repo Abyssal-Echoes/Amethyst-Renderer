@@ -120,13 +120,13 @@ final class PackUniforms {
         float fov = 2.0F * (float) Math.atan(1.0 / Math.abs(m11));
         // The depth range reaches past normal terrain, like Minecraft's own projection does, and far enough for
         // distant terrain, so packs do not mistake it for sky.
-        float depthFar = Math.max(Math.max(camera.depthFar, far * 4.0F), 8192.0F);
+        int reach = HorizonRenderer.reach();
+        float depthFar = Math.max(Math.max(camera.depthFar, far * 4.0F), Math.max(reach * 1.5F, 8192.0F));
         var projection = new Matrix4f().perspective(fov, (float) width / height, NEAR, depthFar);
         if (m11 < 0) {
             projection.m11(-projection.m11());
         }
         // Amethyst's distant terrain stands in for Distant Horizons, with its own projection reaching all of it.
-        int reach = Math.max(GraphicsProfiles.horizonDistance(), 0) * 16;
         // It dithers out from 91% of its reach (HorizonPipeline.FADE). Packs fog toward dhRenderDistance and often
         // reach full fog only there (Complementary 95% at it), so it is reported inside where the dither starts;
         // reported at the full reach, the dither showed as speckled patches on the horizon.

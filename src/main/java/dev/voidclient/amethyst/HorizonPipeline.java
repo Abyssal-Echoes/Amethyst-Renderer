@@ -58,7 +58,7 @@ public final class HorizonPipeline {
         }
         """;
 
-    /** Shows exactly the pixels that the edge of the voxel terrain leaves out; TextureMat[0][0] is that one's reach. */
+    /** Shows exactly the pixels that the edge of the voxel terrain leaves out; TextureMat[0][3] is that one's reach. */
     private static final String FAR_FRAGMENT = """
         #version 330
         #extension GL_ARB_separate_shader_objects : require
@@ -72,7 +72,7 @@ public final class HorizonPipeline {
         layout(location = 0) out vec4 fragColor;
 
         void main() {
-            float reach = TextureMat[0][0];
+            float reach = TextureMat[0][3];
             float edge = 1.0 - smoothstep(reach * 0.91, reach, vertexDistance);
             float threshold = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
             if (threshold < edge) discard;
@@ -163,7 +163,18 @@ public final class HorizonPipeline {
         uniform usamplerBuffer AmethystFaces;
         // Indexed quads, as the game's own distant pipelines draw them: millions of strips of four vertices, one
         // instance each, took several times as long.
+        #ifdef AMETHYST_FAR
+        // The height field of FarWorld: a texel for each vertex, handed on as the top face of a block.
+        uvec4 amethystPoint = texelFetch(AmethystFaces, gl_VertexIndex);
+        uint amethystWaterDepth = amethystPoint.z >> 24;
+        #ifdef AMETHYST_DISTANT_CLEAR
+        uvec4 Quad = uvec4(0x80800000u, 0x010F0000u | (12u << 26), amethystPoint.w, amethystPoint.z & 0xFFFFFFu);
+        #else
+        uvec4 Quad = uvec4(0x80800000u, 0x010F0000u | ((amethystPoint.y >> 24) << 26), amethystPoint.w, amethystPoint.y & 0xFFFFFFu);
+        #endif
+        #else
         uvec4 Quad = texelFetch(AmethystFaces, gl_VertexIndex >> 2);
+        #endif
         int amethystLodCorner() {
             return int[4](1, 3, 2, 0)[gl_VertexIndex & 3];
         }
@@ -174,6 +185,16 @@ public final class HorizonPipeline {
         }
         """ + SHARED_EDGE + SHAPE_POSITION + """
         vec3 amethystLodPosition() {
+        #ifdef AMETHYST_FAR
+            float cell = amethystTextureMat[0][0];
+            ivec2 at = ivec2(gl_VertexIndex % %1$d, gl_VertexIndex / %1$d), inner = clamp(at, ivec2(1), ivec2(%1$d - 2));
+            float height = uintBitsToFloat(amethystPoint.x);
+            #ifndef AMETHYST_DISTANT_CLEAR
+            // The bed under the water, and the hanging edge that closes gaps to tiles of other sizes.
+            height -= float(amethystWaterDepth) + (at != inner ? max(32.0, cell / 8.0) : 0.0);
+            #endif
+            return amethystModelOffset + vec3(float(inner.x - 1) * cell, height, float(inner.y - 1) * cell);
+        #else
             uint a = Quad.x;
             uint b = Quad.y;
             if ((b >> 31) != 0u) {
@@ -201,8 +222,9 @@ public final class HorizonPipeline {
         #endif
             return amethystModelOffset + local * amethystTextureMat[0][0] - amethystLodNormals[face] * inset
                 + amethystShoreOverlap(Quad, vec2(float(corner >> 1), float(corner & 1)));
+        #endif
         }
-        """;
+        """.replace("%1$d", Integer.toString(FarWorld.ROWS));
 
     // Screen-space coverage keeps the depth buffer, water and pack redraws in sync without alpha blending
     // opaque blocks. The threshold is stable between frames, including when a pack uses TAA.
@@ -216,9 +238,10 @@ public final class HorizonPipeline {
                                                         : threshold >= opacity * edge)) discard;
             }
         }
-        // Packs do not hand the distance over; the depth is close to it in the middle of the picture.
-        void amethystFade(float opacity, float reach) {
-            amethystFade(opacity, reach, 1.0 / gl_FragCoord.w);
+        // The exact complement, for the height field past the edge.
+        void amethystFarFade(float reach, float away) {
+            float edge = 1.0 - smoothstep(reach * 0.91, reach, away);
+            if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < edge) discard;
         }
         """;
 

@@ -60,6 +60,8 @@ final class FarWorld implements AutoCloseable {
     private static final class Tile {
         final Key key;
         GpuBuffer buffer;
+        /** The same points for shader packs, which light the land themselves; see {@link #points}. */
+        GpuBuffer points;
         boolean building;
         boolean failed;
         float low;
@@ -67,13 +69,22 @@ final class FarWorld implements AutoCloseable {
         long lastWanted;
         double distance;
         GpuBufferSlice transform;
+        Vector3f offset;
+        Matrix4f parameters;
 
         Tile(Key key) {
             this.key = key;
         }
+
+        void close() {
+            if (buffer != null) buffer.close();
+            if (points != null) TexelViews.close(points);
+            buffer = points = null;
+        }
     }
 
-    record Mesh(ByteBuffer vertices, float low, float high) {}
+    /** A tile's vertices, and its points for shader packs: height, land color and material, water, water's tile. */
+    record Mesh(ByteBuffer vertices, ByteBuffer points, float low, float high) {}
 
     private record Result(int generation, Tile tile, Mesh mesh) {}
 
@@ -87,6 +98,8 @@ final class FarWorld implements AutoCloseable {
     private long nextPlan;
     private GpuBuffer indices;
     private boolean pipelineFailed;
+    private Matrix4f drawRotation;
+    private Vector4f drawLight;
 
     /** Tiles drawn in this frame, for the debug screen. */
     int drawnCount() {
@@ -151,9 +164,33 @@ final class FarWorld implements AutoCloseable {
             double size = tile.key.size();
             double x = tile.key.x * size - cameraX, z = tile.key.z * size - cameraZ;
             if (!view.isVisible(x, tile.low - cameraY, z, x + size, tile.high - cameraY, z + size)) continue;
-            tile.transform = RenderSystem.getDynamicUniforms().writeTransform(turned, light,
-                new Vector3f((float) x, (float) -cameraY, (float) z), new Matrix4f().m00((float) near));
+            tile.offset = new Vector3f((float) x, (float) -cameraY, (float) z);
+            tile.parameters = new Matrix4f().m00((float) (size / CELLS)).m02(1.0F).m03((float) near);
             visible.add(tile);
+        }
+        drawRotation = turned;
+        drawLight = light;
+        refreshTransforms();
+    }
+
+    /** Writes this frame's transforms again, as {@link VoxelLod#refreshTransforms}. */
+    void refreshTransforms() {
+        for (var tile : visible) {
+            tile.transform = RenderSystem.getDynamicUniforms().writeTransform(drawRotation, drawLight, tile.offset,
+                tile.parameters);
+        }
+    }
+
+    /** Draws the visible tiles with the shader pack's program set on the pass. */
+    void redraw(RenderPass pass, GpuBufferSlice projection) {
+        if (visible.isEmpty()) return;
+        if (indices == null) indices = indices();
+        pass.setUniform("Projection", projection);
+        pass.setIndexBuffer(indices, IndexType.SHORT);
+        for (var tile : visible) {
+            pass.setUniform("DynamicTransforms", tile.transform);
+            pass.setUniform("AmethystFaces", tile.points);
+            pass.drawIndexed((ROWS - 1) * (ROWS - 1) * 6, 1, 0, 0, 0);
         }
     }
 
@@ -177,8 +214,7 @@ final class FarWorld implements AutoCloseable {
         while (all.hasNext()) {
             var tile = all.next();
             if (now - tile.lastWanted > KEEP_NANOS) {
-                if (tile.buffer != null) tile.buffer.close();
-                tile.buffer = null;
+                tile.close();
                 all.remove();
             }
         }
@@ -239,6 +275,8 @@ final class FarWorld implements AutoCloseable {
             tile.high = result.mesh.high;
             tile.buffer = RenderSystem.getDevice().createBuffer(() -> "Amethyst far terrain",
                 GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, result.mesh.vertices);
+            tile.points = TexelViews.keep(RenderSystem.getDevice().createBuffer(() -> "Amethyst far terrain points",
+                GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST, result.mesh.points));
             nextPlan = now;
         }
     }
@@ -258,6 +296,8 @@ final class FarWorld implements AutoCloseable {
             }
         }
         var out = ByteBuffer.allocateDirect(ROWS * ROWS * VERTEX_BYTES).order(ByteOrder.nativeOrder());
+        var points = ByteBuffer.allocateDirect(ROWS * ROWS * VERTEX_BYTES).order(ByteOrder.nativeOrder());
+        int waterTile = SurfaceLod.top(Blocks.WATER);
         float low = Float.MAX_VALUE, high = -Float.MAX_VALUE;
         for (int z = 0; z < ROWS; z++) {
             for (int x = 0; x < ROWS; x++) {
@@ -268,32 +308,58 @@ final class FarWorld implements AutoCloseable {
                 low = Math.min(low, y);
                 high = Math.max(high, y);
                 int fall = heights[Math.max(0, at - ROWS - 1)] - heights[Math.min(heights.length - 1, at + ROWS + 1)];
-                int color = color(shapes, (int) (originX + (long) (column - 1) * cell),
-                    (int) (originZ + (long) (row - 1) * cell), height, sea, fall * 16 / cell);
+                int blockX = (int) (originX + (long) (column - 1) * cell);
+                int blockZ = (int) (originZ + (long) (row - 1) * cell);
+                var land = shapes.biomes().lookup().at(blockX, Math.max(height, sea) - 1, blockZ);
+                boolean frozen = height < sea && land.frozen(blockX, blockZ, sea);
+                int slope = fall * 16 / cell;
+                int color = color(land, height, sea, frozen, slope);
+                points(points, land, height, sea, frozen, slope, waterTile);
                 out.putFloat((column - 1) * (float) cell).putFloat(y).putFloat((row - 1) * (float) cell);
                 out.put((byte) (color >> 16)).put((byte) (color >> 8)).put((byte) color).put((byte) 255);
             }
         }
-        return new Mesh(out.flip(), low, high);
+        return new Mesh(out.flip(), points.flip(), low, high);
     }
 
-    private static int color(TerrainShapes shapes, int x, int z, int height, int sea, int fall) {
-        var land = shapes.biomes().lookup().at(x, Math.max(height, sea) - 1, z);
+    /**
+     * A point for shader packs. They light the land themselves, so only its slope shades it here, and they draw water
+     * over its bed: that has a color of its own, and lies as deep as the water is.
+     */
+    private static void points(ByteBuffer out, TerrainBiomes.Land land, int height, int sea, boolean frozen, int fall,
+            int waterTile) {
+        int depth = frozen ? 0 : Math.clamp(sea - height, 0, 255);
+        int kind = frozen ? TerrainBiomes.SNOW : land.surface(depth);
+        int shade = depth > 0 || frozen ? 255 : shade(fall) * 255 / LEVEL_SHADE;
+        int color = ground(kind, kind == TerrainBiomes.GRASS ? land.horizon(true) : 0xffffff, Math.min(shade, 280));
+        out.putFloat(Math.max(height, sea)).putInt(DistantMaterial.surface(kind) << 24 | color)
+            .putInt(depth << 24 | land.water() & 0xffffff).putInt(waterTile);
+    }
+
+    /** How bright level land is without a shader pack, of 255. */
+    private static final int LEVEL_SHADE = 228;
+
+    private static int shade(int fall) {
+        return Math.clamp(LEVEL_SHADE + fall * 3L / 2, 152, 255);
+    }
+
+    private static int color(TerrainBiomes.Land land, int height, int sea, boolean frozen, int fall) {
         int depth = sea - height;
         if (depth > 0) {
-            if (land.frozen(x, z, sea)) return ground(TerrainBiomes.SNOW, 0xffffff, 240);
+            if (frozen) return ground(TerrainBiomes.SNOW, 0xffffff, 240);
             // Water over its bed, which darkens with depth.
             int water = Colors.shade(tint(LodModels.mean(Blocks.WATER), land.water()), 256);
             int bed = ground(land.surface(depth), 0xffffff, Math.max(42, 228 - 24 * depth));
             return mix(bed, water, 0.7F);
         }
         int kind = land.surface(depth);
-        int shade = Math.clamp(228 + fall * 3L / 2, 152, 255);
-        return ground(kind, kind == TerrainBiomes.GRASS ? land.horizon(true) : 0xffffff, shade);
+        return ground(kind, kind == TerrainBiomes.GRASS ? land.horizon(true) : 0xffffff, shade(fall));
     }
 
     private static int ground(int kind, int tint, int shade) {
-        return Colors.shade(tint(LodModels.mean(SurfaceLod.block(kind)), tint), shade) & 0xffffff;
+        int color = tint(LodModels.mean(SurfaceLod.block(kind)), tint);
+        return Math.min((color >> 16 & 255) * shade / 255, 255) << 16 | Math.min((color >> 8 & 255) * shade / 255, 255) << 8
+            | Math.min((color & 255) * shade / 255, 255);
     }
 
     private static int tint(int color, int tint) {
@@ -344,7 +410,7 @@ final class FarWorld implements AutoCloseable {
         generation++;
         builds = 0;
         results.clear();
-        for (var tile : tiles.values()) if (tile.buffer != null) tile.buffer.close();
+        for (var tile : tiles.values()) tile.close();
         tiles.clear();
         shown.clear();
         visible.clear();

@@ -162,6 +162,10 @@ final class PackPreprocessor {
         if (line.contains("dhFarPlane") && macros.containsKey("FOG_DISTANCE")) {
             return DISTANT_FOG.matcher(line).replaceAll("(1.0 - exp(-pow($1 / " + NEAR_FOG + ", 2.0) / log(2.0)))");
         }
+        // Its full-screen program also takes most of the color out of the fog, which is orange at sunset.
+        if (line.strip().equals("vec3 fog_color = fogColor;") && macros.containsKey("FOG_DISTANCE")) {
+            return line + " fog_color = mix(vec3((fog_color.r + fog_color.g + fog_color.b) / 3.0), fog_color, 0.35);";
+        }
         if (line.strip().equals("output.rgb *= sky_light;")) {
             return "output.rgb *= sky_light * pow(clamp(lmcoord.y, 0.0, 1.0), 3.0);";
         }

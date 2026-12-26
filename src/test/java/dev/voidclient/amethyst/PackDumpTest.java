@@ -180,6 +180,11 @@ class PackDumpTest {
                         }
                         Files.writeString(out.resolve("amethyst_" + entry.getKey() + ".vert"), program.vertex());
                         Files.writeString(out.resolve("amethyst_" + entry.getKey() + ".frag"), program.fragment());
+                        var far = PackTranslator.far(program);
+                        if (far != null) {
+                            Files.writeString(out.resolve("amethyst_" + entry.getKey() + "_far.vert"), far.vertex());
+                            Files.writeString(out.resolve("amethyst_" + entry.getKey() + "_far.frag"), far.fragment());
+                        }
                     }
                 } finally {
                     PackTranslator.STORAGE.remove();

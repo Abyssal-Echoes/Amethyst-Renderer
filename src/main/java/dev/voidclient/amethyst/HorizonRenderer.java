@@ -584,7 +584,7 @@ public final class HorizonRenderer implements AutoCloseable {
         if (projection == null) {
             projection = new ProjectionMatrixBuffer("Amethyst horizon projection");
         }
-        int edge = ShaderPacks.drawsDistant() ? far : GraphicsProfiles.farDistance();
+        int edge = ShaderPacks.drawsDistant() && !ShaderPacks.drawsFar() ? far : GraphicsProfiles.farDistance();
         worldReady = edge > far && session.background.shapes() != null;
         if (worldReady) {
             world.prepare(session.background.shapes(), view, camera.pos.x, camera.pos.y, camera.pos.z, far * 16.0,
@@ -595,7 +595,8 @@ public final class HorizonRenderer implements AutoCloseable {
         } else {
             debugWorld = null;
         }
-        writeFog(camera.fogData, near * 16.0F, far * 16.0F, (worldReady ? edge : far) * 16.0F);
+        reach = (worldReady ? edge : far) * 16;
+        writeFog(camera.fogData, near * 16.0F, far * 16.0F, reach);
         projectionUniform = projection.getBuffer(cameraProjection);
         voxelReady = lod.drawnCount() > 0;
     }
@@ -648,11 +649,19 @@ public final class HorizonRenderer implements AutoCloseable {
     /** The distant terrain drawn this frame, for shader packs that draw it again with their own programs. */
     private static HorizonRenderer drawn;
 
+    /** How far any distant terrain reaches in this frame, in blocks, as shader packs are told. */
+    private static int reach;
+
+    static int reach() {
+        return Math.max(reach, Math.max(GraphicsProfiles.horizonDistance(), 0) * 16);
+    }
+
     /** Readies this frame's distant terrain to be drawn again; call before opening the pass that draws it. */
     static void prepareRedraw() {
         var renderer = drawn;
         if (renderer != null && renderer.voxelReady) {
             renderer.lod.refreshTransforms();
+            if (renderer.worldReady) renderer.world.refreshTransforms();
         }
     }
 
@@ -666,6 +675,14 @@ public final class HorizonRenderer implements AutoCloseable {
         var renderer = drawn;
         return renderer != null && renderer.voxelReady && renderer.session == active
             && renderer.lod.redrawOpaque(pass, renderer.projectionUniform);
+    }
+
+    /** Draws the land past the blocks with the shader pack's program for it set on the pass. */
+    static void redrawFar(RenderPass pass) {
+        var renderer = drawn;
+        if (renderer != null && renderer.voxelReady && renderer.worldReady && renderer.session == active) {
+            renderer.world.redraw(pass, renderer.projectionUniform);
+        }
     }
 
     /** Draws this frame's see-through distant terrain again with the pipeline set on the pass. */

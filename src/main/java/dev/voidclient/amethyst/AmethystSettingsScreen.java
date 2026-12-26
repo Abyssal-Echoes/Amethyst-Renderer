@@ -545,7 +545,7 @@ public final class AmethystSettingsScreen extends Screen {
             "Caps normal chunks for this profile.", Setting.RENDER_LIMIT, 31,
             value -> value == 0 ? 0 : value - 1, index -> index == 0 ? 0 : index + 1);
         y = sliderRow(graphics, x0, y, x1, "Distant terrain",
-            "Distant land and water. Shader packs show it out to 2,048 chunks.", Setting.DISTANT_TERRAIN,
+            "Distant land and water. Past 2,048 chunks only the shape of the land.", Setting.DISTANT_TERRAIN,
             DISTANT_STEPS.length - 1, AmethystSettingsScreen::distantIndex, index -> DISTANT_STEPS[index]);
         int quality = GraphicsProfiles.surfaceDetail();
         y = heading(graphics, x0, y + 2, "Distant detail");

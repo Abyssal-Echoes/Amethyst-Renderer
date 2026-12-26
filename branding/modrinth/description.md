@@ -28,7 +28,7 @@ It's still in alpha. Things change often and can break, so back up your worlds f
 
 ![terrain](https://cdn.modrinth.com/data/cached_images/ade8063f40c67ce4af41817e3e2a2b61227e1254_0.webp)
 
-Turn it on in Video Settings → Terrain and pick a distance, from 16 chunks to the whole world. With a shader pack it reaches 2048 chunks. There are three detail presets: Fast, Balanced (the default) and Detailed.
+Turn it on in Video Settings → Terrain and pick a distance, from 16 chunks to the whole world. Shader packs draw all of it, but most hide very far land in their fog. There are three detail presets: Fast, Balanced (the default) and Detailed.
 
 You don't have to pre-generate anything. Chunks you've explored come from your save, and the rest is estimated from the world generator. On our test PC a 2048-chunk radius was ready in about 5 seconds (2.6 while paused) and used under 4 MiB of disk. The Generation page shows the progress and can pre-generate the whole radius in one go.
 

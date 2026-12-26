@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.39
+
+- Distant terrain no longer ends at 2,048 chunks with a shader pack: the pack draws the shape of the land past that too.
+- MakeUp: dark patches in the fog of the Nether.
+- Sildur's and MakeUp: seen from high up, the water had an edge where the real chunks end.
+- Cursed Fog: an orange band on distant land at sunset.
+- Super Duper Vanilla: under water, floating specks left thin lines on the surface.
+
 ## 0.1.0-alpha.38
 
 - Shader packs get the game's corner shading the way they ask for it. It was always part of the color, so the ground

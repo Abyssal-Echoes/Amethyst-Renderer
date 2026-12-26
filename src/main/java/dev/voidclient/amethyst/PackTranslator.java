@@ -29,13 +29,24 @@ import java.util.regex.Pattern;
  */
 final class PackTranslator {
     /**
-     * Whether a pack's near water can stand among its distant water. Sildur's and MCVHSV2 finish the color of both in
+     * Whether a pack's near water can stand among its distant water. Sildur's, MakeUp and MCVHSV2 finish the color of both in
      * the water programs themselves. Others finish near water in full-screen programs, which take it for something else
      * past the render distance: on Photon it became dark specks.
      */
     static boolean fadesWater(String near, String distant) {
         return near.contains("funReflections") && distant.contains("funReflections")
+            || near.contains("water_shader(") && distant.contains("water_shader_dh(")
             || near.contains("TransformScreenToWorldPoint") && distant.contains("amethystDistance() * dhFarPlane");
+    }
+
+    private static final Pattern DISTANT_DEPTH_USE = Pattern.compile("(?<!sampler2D )\\bdhDepthTex[01]?\\b");
+
+    /**
+     * Whether a near water program takes a sea floor of distant terrain for the sky: it measures the water's depth with
+     * depthtex1 and never looks at the depth of distant terrain. The water was then as opaque as over an abyss.
+     */
+    static boolean missesDistantFloor(String near) {
+        return near.contains("depthtex1") && !DISTANT_DEPTH_USE.matcher(COMMENT.matcher(near).replaceAll(" ")).find();
     }
 
     private static final Pattern COLOR_INPUT = Pattern.compile("\\b(?:in|varying)\\s+(?:\\w+\\s+)*vec[34]\\s+(\\w+)");
@@ -391,6 +402,22 @@ final class PackTranslator {
     }
 
     private PackTranslator() {}
+
+    /**
+     * The same program for the land past the blocks, the height field of {@link FarWorld}; null for programs that
+     * cannot draw it. Every distant program has both ways in it.
+     */
+    static Program far(Program program) {
+        if (program.geometry() != null || !program.vertex().contains("AMETHYST_FAR")) return null;
+        return new Program(define(program.vertex(), "AMETHYST_FAR"), define(program.fragment(), "AMETHYST_FAR"),
+            program.samplers(), program.targets(), program.samplerTypes());
+    }
+
+    private static String define(String source, String name) {
+        var version = VERSION.matcher(source);
+        int at = version.find() ? version.end() : 0;
+        return source.substring(0, at) + "\n#define " + name + "\n" + source.substring(at);
+    }
 
     /**
      * The pack's custom images while its programs are translated: image names and sampler names, each by its slot
@@ -2353,6 +2380,9 @@ final class PackTranslator {
                     // Tile mip RGB is straight color (LodModels.shrink); alpha is coverage/opacity, not a color scale.
                     #ifdef AMETHYST_DH
                     vec4 amethystDhColor() {
+                        #if defined(AMETHYST_FAR) && !defined(AMETHYST_DISTANT_CLEAR)
+                        return amethystLodColor();
+                        #endif
                         vec2 tile = vec2(float(Quad.z % 128u), float((Quad.z & 16383u) / 128u)) * (16.0 / 2048.0) + 8.0 / 2048.0;
                         vec4 average = textureLod(amethystDistantAtlas, tile, 4.0);
                         vec3 color = average.rgb;
@@ -2682,11 +2712,17 @@ final class PackTranslator {
                 // How far a pixel is by the measure the render distance goes by, across the ground or straight up. Depth
                 // along the view is less toward the sides of the screen, where far water then counted as near.
                 out.append("""
-                    float amethystDistance() {
+                    vec3 amethystPlace() {
                         vec2 ndc = gl_FragCoord.xy / vec2(amethystF_viewWidth, amethystF_viewHeight) * 2.0 - 1.0;
                         vec3 ray = (amethystF_gbufferProjectionInverse * vec4(ndc, 1.0, 1.0)).xyz;
-                        vec3 at = mat3(amethystF_gbufferModelViewInverse) * (ray / (-ray.z * gl_FragCoord.w));
+                        return mat3(amethystF_gbufferModelViewInverse) * (ray / (-ray.z * gl_FragCoord.w));
+                    }
+                    float amethystDistance() {
+                        vec3 at = amethystPlace();
                         return max(length(at.xz), abs(at.y));
+                    }
+                    float amethystGround() {
+                        return length(amethystPlace().xz);
                     }
                     """);
             }
@@ -2711,14 +2747,21 @@ final class PackTranslator {
             }
             out.append("void main() {\n");
             if (fragment && mode.distant()) {
-                out.append("    amethystFade(amethystTextureMat[0][2], amethystTextureMat[0][3]);\n");
+                out.append("#ifdef AMETHYST_FAR\n    amethystFarFade(amethystTextureMat[0][3], length(amethystPlace()));\n");
+                // Only where there is water: the cells of the height field that reach the shore are cut off half way.
+                if (handsOver && (mode == Mode.LOD_WATER || mode == Mode.DH_WATER)) {
+                    out.append("    if (amethystCell.x < 0.5) discard;\n");
+                }
+                out.append("#else\n    amethystFade(amethystTextureMat[0][2], amethystTextureMat[0][3], length(amethystPlace()));\n");
                 if (handsOver) out.append("    amethystHandOver(amethystTextureMat[")
                     .append(mode == Mode.LOD_WATER || mode == Mode.DH_WATER ? 2 : 3).append("], amethystCell);\n");
+                out.append("#endif\n");
                 // Distant water inside the render distance only stands in for chunks not drawn yet, and is drawn
                 // with the pack's own water program there so it looks like the real water beside it; its distant
                 // water program draws the rest. Where the two differ (Sildur's reflects more far away), one gives way
                 // to the other bit by bit past the render distance instead of along a line across the sea.
-                String near = "amethystDistance() / amethystF_far - 1.0 < "
+                // Only across the ground, as chunks load: from high up all distant water counted as far away.
+                String near = "amethystGround() / amethystF_far - 1.0 < "
                     + "float(AMETHYST_WATER_FADE) * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))";
                 out.append("#ifdef AMETHYST_WATER_INSIDE\n    if (!(").append(near).append(")) discard;\n#endif\n");
                 out.append("#ifdef AMETHYST_WATER_OUTSIDE\n    if (").append(near).append(") discard;\n#endif\n");
@@ -2726,7 +2769,8 @@ final class PackTranslator {
             if (cutout) out.append(fragment ? "    amethystCutout();\n" : "    amethystLodCutout = amethystCutoutOf();\n");
             if (!fragment && lodTexture) out.append("    amethystLodUV = amethystLodCoordinates();\n");
             if (!fragment && handsOver) {
-                out.append("    amethystCell = amethystCellOf(Quad, (amethystLodPosition() - amethystModelOffset).xz);\n");
+                out.append("#ifdef AMETHYST_FAR\n    amethystCell = vec2(amethystWaterDepth != 0u ? 1.0 : 0.0, 0.0);\n#else\n")
+                    .append("    amethystCell = amethystCellOf(Quad, (amethystLodPosition() - amethystModelOffset).xz);\n#endif\n");
             }
             if (fragment && lodColor != null) {
                 out.append("    ").append(lodColor).append(" = amethystLodInput;\n    ").append(lodColor)

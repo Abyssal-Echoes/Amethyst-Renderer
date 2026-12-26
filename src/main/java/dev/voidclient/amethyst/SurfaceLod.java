@@ -191,7 +191,7 @@ final class SurfaceLod {
         };
     }
 
-    private static int top(Block block) {
+    static int top(Block block) {
         return Math.max(0, LodModels.model(Block.getId(block.defaultBlockState())).tiles()[1]);
     }
 

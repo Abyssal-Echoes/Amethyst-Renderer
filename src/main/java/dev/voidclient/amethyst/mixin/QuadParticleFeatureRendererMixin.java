@@ -42,7 +42,7 @@ abstract class QuadParticleFeatureRendererMixin {
             skip |= EntityDraws.recordParticles(entry.getKey().translucent(), amethyst$transforms,
                 buffer.getExecuteInfo(entry.getValue()), GameTextures.view(texture), GameTextures.sampler(texture));
         }
-        if (skip && prepared.amethyst$translucent()) {
+        if (skip && (prepared.amethyst$translucent() || EntityDraws.solidParticlesLate())) {
             callback.cancel();
         }
     }

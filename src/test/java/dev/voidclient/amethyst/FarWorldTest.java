@@ -58,4 +58,20 @@ class FarWorldTest {
         assertTrue(FarWorld.inner(NEAR, 20_000) < NEAR * 0.7);
         assertEquals(0.0, FarWorld.inner(NEAR, 40_000));
     }
+
+    @Test
+    void shaderPacksDrawTheLandPastTheBlocksWithTheirDistantPrograms() {
+        for (var mode : java.util.List.of(PackTranslator.Mode.DH_TERRAIN, PackTranslator.Mode.DH_WATER,
+                PackTranslator.Mode.LOD, PackTranslator.Mode.LOD_WATER)) {
+            var near = PackTranslator.translate("void main(){ gl_Position = ftransform(); }",
+                "void main(){ gl_FragColor = vec4(1.0); }", "", mode, java.util.List.of(), 330);
+            var far = PackTranslator.far(near);
+            assertTrue(far.vertex().contains("#define AMETHYST_FAR\n"));
+            assertTrue(far.fragment().contains("#define AMETHYST_FAR\n"));
+            assertFalse(near.vertex().contains("#define AMETHYST_FAR\n"));
+            assertTrue(far.vertex().indexOf("#version") < far.vertex().indexOf("#define AMETHYST_FAR"));
+        }
+        assertEquals(null, PackTranslator.far(PackTranslator.translate("void main(){ gl_Position = ftransform(); }",
+            "void main(){ gl_FragColor = vec4(1.0); }", "", PackTranslator.Mode.TERRAIN, java.util.List.of(), 330)));
+    }
 }

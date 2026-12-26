@@ -220,6 +220,8 @@ public final class GraphicsProfiles {
      */
     public static boolean expectsDistantTerrain(Minecraft minecraft) {
         if (!TerrainBatches.isVulkan()) return false;
+        // As in HorizonRenderer: none under a ceiling. MakeUp leaves its Nether sky unfogged where it expects some.
+        if (minecraft.level != null && minecraft.level.dimensionType().hasCeiling()) return false;
         var profile = active(minecraft);
         if (profile != null) return resolve(Setting.DISTANT_TERRAIN, profile) > 0;
         // While a world opens its settings can be unknown for a moment; that must not throw away a pack loading.

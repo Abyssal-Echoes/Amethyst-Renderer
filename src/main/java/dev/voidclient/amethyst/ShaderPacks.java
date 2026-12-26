@@ -62,6 +62,7 @@ import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FogType;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -143,6 +144,25 @@ public final class ShaderPacks {
     private static final String OPAQUE_DEPTH_FRAGMENT = REDEPTH_TEMPLATE.formatted(HorizonView.DEPTH_SCALE, "01",
         "gl_FragData[1] = value;");
 
+    /** The opaque depth with that of distant terrain in it, for water programs that only know depthtex1. */
+    private static final String WATER_FLOOR_FRAGMENT = """
+        uniform sampler2D depthtex1;
+        uniform sampler2D dhDepthTex1;
+        uniform mat4 dhProjectionInverse;
+        uniform mat4 gbufferProjection;
+        varying vec2 texcoord;
+        void main() {
+            float depth = texture2D(depthtex1, texcoord).r;
+            float distant = texture2D(dhDepthTex1, texcoord).r;
+            if (depth >= 1.0 && distant < 1.0) {
+                vec4 view = dhProjectionInverse * vec4(vec3(texcoord, distant) * 2.0 - 1.0, 1.0);
+                vec4 clip = gbufferProjection * vec4(view.xyz / view.w, 1.0);
+                depth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
+            }
+            /* DRAWBUFFERS:0 */
+            gl_FragData[0] = vec4(depth, 0.0, 0.0, 1.0);
+        }
+        """;
     private static final String PREPARE_FRAGMENT = """
         uniform sampler2D MainColor;
         uniform sampler2D MainDepth;
@@ -291,6 +311,7 @@ public final class ShaderPacks {
         layout(location = 1) flat out vec2 coverage;
         layout(location = 2) flat out vec4 drawnChunks;
         layout(location = 3) out vec2 cell;
+        layout(location = 4) out float away;
         void main() {
             vec3 position = amethystLodPosition();
             coverage = vec2(TextureMat[0][2], TextureMat[0][3]);
@@ -299,7 +320,12 @@ public final class ShaderPacks {
         #else
             drawnChunks = TextureMat[3];
         #endif
+        #ifdef AMETHYST_FAR
+            cell = vec2(amethystWaterDepth != 0u ? 1.0 : 0.0, 0.0);
+        #else
             cell = amethystCellOf(Quad, position.xz - ModelOffset.xz);
+        #endif
+            away = length(position);
             gl_Position = ProjMat * (ModelViewMat * vec4(position, 1.0));
             depthZW = (DepthProjection * (ModelViewMat * vec4(position, 1.0))).zw;
         }
@@ -315,14 +341,20 @@ public final class ShaderPacks {
         layout(location = 1) flat in vec2 coverage;
         layout(location = 2) flat in vec4 drawnChunks;
         layout(location = 3) in vec2 cell;
+        layout(location = 4) in float away;
         """ + HorizonPipeline.FADE + HorizonPipeline.HAND_OVER + """
         layout(location = 0) out vec4 packDepth;
         layout(location = 1) out vec4 packDepthOpaque;
         layout(location = 2) out vec4 dhDepth;
         layout(location = 3) out vec4 dhDepthOpaque;
         void main() {
-            amethystFade(coverage.x, coverage.y);
+        #ifdef AMETHYST_FAR
+            amethystFarFade(coverage.y, away);
+            if (cell.x < 0.5) discard;
+        #else
+            amethystFade(coverage.x, coverage.y, away);
             amethystHandOver(drawnChunks, cell);
+        #endif
             float depth = clamp(depthZW.x / depthZW.y * 0.5 + 0.5, 0.0, 1.0);
             bool dh = DepthParams.x > 0.5;
             packDepth = vec4(dh ? 1.0 : depth, 0.0, 0.0, 1.0);
@@ -736,6 +768,8 @@ public final class ShaderPacks {
         EntityDraws.holdOverlays(renderer != null && renderer.failed == null);
         if (renderer != null && renderer.failed == null && (renderer.entities != null
                 || renderer.entitiesTranslucent != null || renderer.weather != null || !renderer.drawPasses.isEmpty())) {
+            EntityDraws.lateParticles = Minecraft.getInstance().gameRenderer.mainCamera().getFluidInCamera() == FogType.WATER
+                && "after".equalsIgnoreCase(renderer.switches.getOrDefault("particles.ordering", "").trim());
             EntityDraws.begin(EntityDraws.LEVEL);
         } else {
             EntityDraws.LEVEL.clear();
@@ -799,6 +833,11 @@ public final class ShaderPacks {
     /** Whether the pack also draws solid distant terrain, with its depth, so the game's own draw of it is left out. */
     static boolean drawsDistant() {
         return drawsTerrain() && renderer.ownDistant;
+    }
+
+    /** Whether the pack also draws the land past the blocks: its ground, and water over that if it draws any. */
+    static boolean drawsFar() {
+        return drawsDistant() && renderer.lodFar != null && (renderer.lodWater == null || renderer.lodWaterFar != null);
     }
 
     /** Whether the active shader pack draws translucent terrain with its own water program. */
@@ -889,12 +928,17 @@ public final class ShaderPacks {
         GpuTextureView dhDepth0View;
         GpuTexture dhDepth1;
         GpuTextureView dhDepth1View;
+        /** See WATER_FLOOR_FRAGMENT. Null when the pack's water needs none. */
+        GpuTexture floorDepth;
+        GpuTextureView floorDepthView;
+        Pass waterFloor;
         GpuBuffer distantDepthParams;
         final ByteBuffer distantDepthData = ByteBuffer.allocateDirect(144).order(ByteOrder.nativeOrder());
         /** Whether {@link #lod} writes the depth of distant terrain itself. */
         boolean ownDistant;
         CompiledRenderPipeline distantDepthOpaque;
         CompiledRenderPipeline distantDepthClear;
+        CompiledRenderPipeline distantDepthFar;
         final List<Pass> passes = new ArrayList<>();
         Pass prepare;
         /** The pack's images, storage buffers and compute programs, or null when it has none of them. */
@@ -983,6 +1027,9 @@ public final class ShaderPacks {
         /** The pack's terrain and water programs for Amethyst's distant terrain. */
         Pass lod;
         Pass lodWater;
+        /** The same two for the land past the blocks, see {@link FarWorld}, or null. */
+        Pass lodFar;
+        Pass lodWaterFar;
         /**
          * The pack's water program for distant water inside the render distance, when its dh_water draws the rest:
          * Photon's dh_water is made for water far away and showed as a dark band where it stood in for chunks not
@@ -1437,6 +1484,10 @@ public final class ShaderPacks {
                     }
                     water = compileTerrain(stage.name(), stage == pack.water ? "" : "_water_fallback",
                         program, PackTranslator.Mode.WATER, null);
+                    if (distant && PackTranslator.missesDistantFloor(stage.fragment())) {
+                        waterFloor = compile("amethyst_water_floor", PackTranslator.translate(null, WATER_FLOOR_FRAGMENT,
+                            defines, false), GpuFormat.R32_FLOAT, null);
+                    }
                     redepth = compile("amethyst_redepth", PackTranslator.translate(null, REDEPTH_FRAGMENT,
                         defines + "#define AMETHYST_AFTER_WATER\n", false),
                         GpuFormat.R32_FLOAT, null);
@@ -1543,6 +1594,8 @@ public final class ShaderPacks {
                         if (program.unsupportedSampler() == null) {
                             lod = compileTerrain(dhTerrain.name(), "", program, PackTranslator.Mode.DH_TERRAIN,
                                 HorizonPipeline.VOXEL_PIPELINE);
+                            lodFar = compileFar(dhTerrain.name(), "", program, PackTranslator.Mode.DH_TERRAIN,
+                                HorizonPipeline.VOXEL_PIPELINE);
                             ownDistant = lod != null && distantDepth(PackTranslator.Mode.DH_TERRAIN, program);
                             dhPrograms = lod != null;
                         }
@@ -1558,6 +1611,8 @@ public final class ShaderPacks {
                         defines + volumeDefines(stage.name()), PackTranslator.Mode.LOD, customs, stage.version());
                     if (program.unsupportedSampler() == null) {
                         lod = compileTerrain(stage.name(), "_distant", program, PackTranslator.Mode.LOD,
+                            HorizonPipeline.VOXEL_PIPELINE);
+                        lodFar = compileFar(stage.name(), "_distant", program, PackTranslator.Mode.LOD,
                             HorizonPipeline.VOXEL_PIPELINE);
                         ownDistant = lod != null && distantDepth(PackTranslator.Mode.LOD, program);
                     }
@@ -1605,7 +1660,8 @@ public final class ShaderPacks {
             String tint = dhWater != null && PackTranslator.sharesWaterTint(stage.fragment(), dhWater.fragment())
                 ? "#define AMETHYST_WATER_TINT\n" : "";
             if (dhWater != null && !ownFog) {
-                lodWaterInside = compileLodWater(pack, stage, defines + "#define AMETHYST_WATER_INSIDE\n" + fade, customs);
+                lodWaterInside = compileLodWater(pack, stage, defines + "#define AMETHYST_WATER_INSIDE\n" + fade, customs,
+                    false);
             }
             if (dhWater != null) {
                 try {
@@ -1615,6 +1671,8 @@ public final class ShaderPacks {
                     if (program.unsupportedSampler() == null) {
                         String suffix = dhWater.name().equals("dh_water") ? "" : "_water_fallback";
                         lodWater = compileTerrain(dhWater.name(), suffix, program, PackTranslator.Mode.DH_WATER,
+                            HorizonPipeline.VOXEL_CLEAR_PIPELINE);
+                        lodWaterFar = compileFar(dhWater.name(), suffix, program, PackTranslator.Mode.DH_WATER,
                             HorizonPipeline.VOXEL_CLEAR_PIPELINE);
                     } else {
                         LoggerFactory.getLogger("Amethyst Renderer").warn(
@@ -1629,21 +1687,40 @@ public final class ShaderPacks {
             }
             if (lodWater == null) lodWaterInside = null;
             if (lodWater == null && !dhPrograms && distant) {
-                lodWater = compileLodWater(pack, stage, defines, customs);
+                lodWater = compileLodWater(pack, stage, defines, customs, true);
+            }
+        }
+
+        /** A distant program for the land past the blocks too, or null: distant terrain then ends with the blocks. */
+        private Pass compileFar(String program, String suffix, PackTranslator.Program translated,
+                PackTranslator.Mode mode, RenderPipeline vanilla) {
+            var far = PackTranslator.far(translated);
+            if (far == null) return null;
+            try {
+                return compileTerrain(program, suffix + "_far", far, mode, vanilla);
+            } catch (RuntimeException exception) {
+                job.propagateCancellation(exception);
+                LoggerFactory.getLogger("Amethyst Renderer").warn("Shader pack {} draws no land past 2,048 chunks: {}",
+                    name, exception.getMessage());
+                return null;
             }
         }
 
         /** Distant water drawn with the pack's own water program, or null if it cannot be. */
         private Pass compileLodWater(ShaderPack pack, ShaderPack.Stage stage, String defines,
-                List<PackTranslator.Custom> customs) {
+                List<PackTranslator.Custom> customs, boolean far) {
             try {
                 Integer waterId = PackBlockIds.parse(pack.blockProperties).get("water");
                 var program = translateStage(stage, defines
                     + volumeDefines(stage.name()) + (waterId == null ? "" : "#define AMETHYST_DISTANT_WATER_ID "
                     + waterId + "\n"), PackTranslator.Mode.LOD_WATER, customs, stage.version());
                 if (program.unsupportedSampler() == null) {
-                    return compileTerrain(stage.name(), stage == pack.water ? "_distant" : "_distant_water_fallback",
-                        program, PackTranslator.Mode.LOD_WATER,
+                    String suffix = stage == pack.water ? "_distant" : "_distant_water_fallback";
+                    if (far) {
+                        lodWaterFar = compileFar(stage.name(), suffix, program, PackTranslator.Mode.LOD_WATER,
+                            HorizonPipeline.VOXEL_CLEAR_PIPELINE);
+                    }
+                    return compileTerrain(stage.name(), suffix, program, PackTranslator.Mode.LOD_WATER,
                         HorizonPipeline.VOXEL_CLEAR_PIPELINE);
                 }
             } catch (RuntimeException exception) {
@@ -2449,12 +2526,24 @@ public final class ShaderPacks {
             }
         }
 
+        private void drawFar(RenderPass pass, Pass program) {
+            for (var compiled : program.all()) {
+                pass.setPipeline(compiled);
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform(PackTranslator.BLOCK, frame);
+                bindSamplers(pass, program, null, null);
+                HorizonRenderer.redrawFar(pass);
+            }
+        }
+
         private void drawDistantWater(RenderPass pass, Pass program) {
             // The pack's dh programs get plain white albedo, as from Distant Horizons; its own water program the
             // distant block textures, like the terrain it stands in for.
             albedo = dhPrograms && program != lodWaterInside ? whiteView : LodModels.view();
             albedoSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
             try {
+                // Farther than any other water, so it goes first.
+                if (program == lodWater && drawsFar()) drawFar(pass, lodWaterFar);
                 for (var compiled : program.all()) {
                     pass.setPipeline(compiled);
                     RenderSystem.bindDefaultUniforms(pass);
@@ -2661,7 +2750,8 @@ public final class ShaderPacks {
                 GpuTextureView mainDepth, boolean translucent) {
             if (distantDepthParams == null) {
                 distantDepthOpaque = opaqueDistantDepthPipeline();
-                distantDepthClear = distantDepthPipeline();
+                distantDepthClear = distantDepthPipeline(false);
+                distantDepthFar = distantDepthPipeline(true);
                 distantDepthParams = RenderSystem.getDevice().createBuffer(() -> "Amethyst distant depth",
                     GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 144);
             }
@@ -2699,6 +2789,11 @@ public final class ShaderPacks {
                 pass.setPipeline(pipeline);
                 pass.setUniform("AmethystDistantDepth", distantDepthParams.slice());
                 HorizonRenderer.redrawClear(pass);
+                if (drawsFar() && distantDepthFar != null) {
+                    pass.setPipeline(distantDepthFar);
+                    pass.setUniform("AmethystDistantDepth", distantDepthParams.slice());
+                    HorizonRenderer.redrawFar(pass);
+                }
             }
         }
 
@@ -2722,14 +2817,14 @@ public final class ShaderPacks {
             return GamePipelines.compiled(builder.build(), null, DISTANT_DEPTHS);
         }
 
-        private CompiledRenderPipeline distantDepthPipeline() {
+        private CompiledRenderPipeline distantDepthPipeline(boolean far) {
             var builder = RenderPipeline.builder()
                 .withBindGroupLayout(BindGroupLayouts.PROJECTION)
                 .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
                 .withBindGroupLayout(BindGroupLayout.builder()
                     .withUniform("AmethystDistantDepth", UniformType.UNIFORM_BUFFER).build())
                 .withLocation(Identifier.fromNamespaceAndPath("amethyst_renderer",
-                    "pipeline/pack_distant_depth_clear"))
+                    far ? "pipeline/pack_distant_depth_far" : "pipeline/pack_distant_depth_clear"))
                 .withVertexShader(DISTANT_DEPTH_SHADER)
                 .withFragmentShader(DISTANT_DEPTH_SHADER)
                 .withBindGroupLayout(HorizonPipeline.PACK_FACES)
@@ -2738,6 +2833,7 @@ public final class ShaderPacks {
                     new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
                 .withCull(HorizonPipeline.VOXEL_CLEAR_PIPELINE.isCull())
                 .withShaderDefine("AMETHYST_DISTANT_CLEAR");
+            if (far) builder.withShaderDefine("AMETHYST_FAR");
             for (int i = 0; i < 4; i++) {
                 // Clear faces only add to the depth that includes translucents: dhDepthTex0, or depthtex0.
                 boolean write = dhPrograms ? i == 2 : i == 0;
@@ -2767,6 +2863,11 @@ public final class ShaderPacks {
                     pass.setUniform(PackTranslator.BLOCK, frame);
                     bindSamplers(pass, lod, null, null);
                     drew = HorizonRenderer.redrawOpaque(pass);
+                }
+                if (drawsFar()) {
+                    // Its colors are whole, also for packs that multiply them with a texture.
+                    albedo = whiteView;
+                    drawFar(pass, lodFar);
                 }
                 if (distantLogged != drew) {
                     distantLogged = drew;
@@ -2858,6 +2959,10 @@ public final class ShaderPacks {
             dhDepth0View = device.createTextureView(dhDepth0);
             dhDepth1 = device.createTexture(() -> "Amethyst dhDepthTex1", usage, GpuFormat.R32_FLOAT, width, height, 1, 1);
             dhDepth1View = device.createTextureView(dhDepth1);
+            if (waterFloor != null) {
+                floorDepth = device.createTexture(() -> "Amethyst water floor depth", usage, GpuFormat.R32_FLOAT, width, height, 1, 1);
+                floorDepthView = device.createTextureView(floorDepth);
+            }
             if (storage != null) {
                 storage.resize(width, height);
             }
@@ -2990,6 +3095,7 @@ public final class ShaderPacks {
             for (var kind : new EntityDraws.Kind[] {EntityDraws.Kind.BEACON, EntityDraws.Kind.EYES,
                     EntityDraws.Kind.GLINT, EntityDraws.Kind.PARTICLE, EntityDraws.Kind.DAMAGED,
                     EntityDraws.Kind.LINES}) {
+                if (kind == EntityDraws.Kind.PARTICLE && EntityDraws.lateParticles) continue;
                 renderEntities(encoder, drawPasses.get(kind), EntityDraws.LEVEL, kind, worldDepth);
             }
             if (ownTerrain) {
@@ -3135,6 +3241,10 @@ public final class ShaderPacks {
             }
             renderEntities(encoder, drawPasses.get(EntityDraws.Kind.BEACON_TRANSLUCENT), EntityDraws.LEVEL,
                 EntityDraws.Kind.BEACON_TRANSLUCENT, depth);
+            if (EntityDraws.lateParticles) {
+                renderEntities(encoder, drawPasses.get(EntityDraws.Kind.PARTICLE), EntityDraws.LEVEL,
+                    EntityDraws.Kind.PARTICLE, depth);
+            }
             renderEntities(encoder, drawPasses.get(EntityDraws.Kind.PARTICLE_TRANSLUCENT), EntityDraws.LEVEL,
                 EntityDraws.Kind.PARTICLE_TRANSLUCENT, depth);
             // Iris's order: clouds come after particles and before rain and snow.
@@ -3150,6 +3260,7 @@ public final class ShaderPacks {
                 drawTranslucents(encoder, worldZ);
                 return;
             }
+            if (waterFloor != null && dhPrograms) run(encoder, waterFloor, null, null, floorDepthView);
             renderWater(encoder, worldZ);
             drawTranslucents(encoder, worldZ);
             run(encoder, redepth, main.getColorTextureView(), worldZ, depthView);
@@ -3363,7 +3474,8 @@ public final class ShaderPacks {
                             : whiteView;
                     }
                 } else if (sampler.equals("depthtex1") || sampler.equals("depthtex2")) {
-                    view = depth1View;
+                    view = floorDepthView != null && dhPrograms && (pass == water || pass == lodWaterInside)
+                        ? floorDepthView : depth1View;
                     filter = nearest;
                 } else if (sampler.startsWith("depthtex")) {
                     view = depthView;
@@ -3427,6 +3539,9 @@ public final class ShaderPacks {
             closeTexture(depth1, depth1View);
             closeTexture(dhDepth0, dhDepth0View);
             closeTexture(dhDepth1, dhDepth1View);
+            closeTexture(floorDepth, floorDepthView);
+            floorDepth = null;
+            floorDepthView = null;
             depth = depth1 = dhDepth0 = dhDepth1 = null;
             depthView = depth1View = dhDepth0View = dhDepth1View = null;
         }

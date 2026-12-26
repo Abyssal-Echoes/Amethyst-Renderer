@@ -118,6 +118,17 @@ public final class EntityDraws {
         overlays.clear();
     }
 
+    /**
+     * Whether solid particles are drawn after the water, and so are not in the depth. Packs that ask for this order
+     * (particles.ordering) trace reflections through the depth: under water, every speck floating there left a thin
+     * line on the surface above it.
+     */
+    static boolean lateParticles;
+
+    public static boolean solidParticlesLate() {
+        return lateParticles;
+    }
+
     static void begin(List<Draw> list) {
         list.clear();
         target = list;
@@ -209,13 +220,13 @@ public final class EntityDraws {
             // The game may draw the same layer once per transparency stage.
             if (draw.kind() == kind && draw.vertices() == info.vertexBuffer() && draw.firstIndex() == info.firstIndex()
                     && draw.baseVertex() == info.baseVertex()) {
-                return translucent;
+                return translucent || lateParticles;
             }
         }
         list.add(new Draw(kind, transforms, RenderSystem.getProjectionMatrixBuffer(), texture, sampler,
             info.vertexBuffer(), info.indexBuffer(), info.indexType(), info.indexCount(), info.firstIndex(),
             info.baseVertex(), -1, -1, -1, STAGE_PARTICLES));
-        return translucent;
+        return translucent || lateParticles;
     }
 
     /**

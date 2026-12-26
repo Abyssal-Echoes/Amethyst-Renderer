@@ -150,6 +150,20 @@ class LodTextureTest {
         assertTrue(body.contains("return vec4(tint, corner);"));
     }
 
+    @Test void distantFogLosesItsColorLikeTheNearFog() throws IOException {
+        String fog = "vec3 fog_color = fogColor;\n";
+        assertTrue(near("#define FOG_DISTANCE 3\n" + fog, "/world0/dh_terrain.fsh").contains("/ 3.0), fog_color, 0.35);"));
+        assertFalse(near("#define FOG_DISTANCE 3\n" + fog, "/world0/composite1.fsh").contains("0.35"));
+        assertFalse(near(fog, "/world0/dh_terrain.fsh").contains("0.35"));
+    }
+
+    @Test void waterThatIgnoresDistantTerrainGetsItsFloor() {
+        assertTrue(PackTranslator.missesDistantFloor("uniform sampler2D depthtex1; // dhDepthTex\nuniform sampler2D dhDepthTex1;"));
+        assertFalse(PackTranslator.missesDistantFloor("uniform sampler2D depthtex1; float z = texture2D(dhDepthTex, uv).x;"));
+        assertFalse(PackTranslator.missesDistantFloor("void main(){}"));
+        assertTrue(PackTranslator.fadesWater("vec3 water_shader(", "vec3 water_shader_dh("));
+    }
+
     @Test void onlyRealWaterCalmsDown() {
         String vertex = "void main(){ gl_Position = ftransform(); }", fragment = "void main(){ gl_FragColor = vec4(1.0); }";
         assertTrue(PackTranslator.translate(vertex, fragment, "", Mode.WATER, List.of(), 330).vertex().contains("smoothstep(0.5, 0.75"));
