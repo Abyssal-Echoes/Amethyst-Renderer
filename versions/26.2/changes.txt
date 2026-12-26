@@ -70,6 +70,13 @@ file main/java/dev/voidclient/amethyst/ShaderPacks.java
 +            vec3 ModelOffset;
 +            mat4 TextureMat;
 
+file main/java/dev/voidclient/amethyst/PackFade.java
+-            mat4 TextureMat;
+-            vec4 ColorModulator;
+-            vec3 ModelOffset;
++            vec4 ColorModulator;
++            vec3 ModelOffset;
++            mat4 TextureMat;
 file main/java/dev/voidclient/amethyst/ForestLod.java
 -        texture(Tree.RED_POPLAR, Blocks.POPLAR_LOG, Blocks.RED_POPLAR_LEAVES);
 -        texture(Tree.ORANGE_POPLAR, Blocks.POPLAR_LOG, Blocks.ORANGE_POPLAR_LEAVES);
