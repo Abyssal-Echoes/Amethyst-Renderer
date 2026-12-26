@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.38
+
+- Shader packs get the game's corner shading the way they ask for it. It was always part of the color, so the ground
+  right under ice was nearly black with IterationT.
+- A thin dark line on the water where the real chunks end, with packs that make waves.
+
 ## 0.1.0-alpha.37
 
 - With Complementary and packs built on it, water had another color where the real chunks end.

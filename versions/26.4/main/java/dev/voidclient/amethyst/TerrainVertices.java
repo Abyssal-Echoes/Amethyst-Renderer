@@ -46,6 +46,10 @@ public final class TerrainVertices {
             * (float((amethystFace0.z >> (8u * uint(amethystCorner))) & 255u) / 255.0), float(amethystFace0.y & 255u) / 255.0);
         vec2 UV0 = vec2(amethystVertex.w, uintBitsToFloat(texelFetch(TerrainVertexBuffer, amethystQuadStart + 1).x));
         ivec2 UV2 = ivec2(uvec2(amethystLight, amethystLight >> 8u) & 255u);
+        // How bright the game's corner shading and the face's direction left this corner.
+        float amethystBrightness() {
+            return float((amethystFace0.z >> (8u * uint(amethystCorner))) & 255u) / 255.0;
+        }
         """;
     private static final int TEXEL = 16;
     private static final int FACE = PulledFormats.TERRAIN_FACE_SIZE;

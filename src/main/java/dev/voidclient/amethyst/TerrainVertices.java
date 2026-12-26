@@ -28,6 +28,11 @@ public final class TerrainVertices {
         layout(location = 3) in ivec2 UV2;
         layout(location = 4) in ivec3 ChunkPosition;
         layout(location = 5) in float ChunkVisibility;
+        // How bright the game's corner shading and the face's direction left this corner; see SpriteCorners.
+        float amethystBrightness() {
+            uvec2 bits = (floatBitsToUint(UV0) >> 1u) & 15u;
+            return float((bits.x << 4u) | bits.y) / 255.0;
+        }
         """;
     private static final int FACES = 6;
     private static final int UNCLASSIFIED = FACES;
@@ -97,6 +102,7 @@ public final class TerrainVertices {
         var state = mesh.drawState();
         if (state.format() != DefaultVertexFormat.BLOCK || state.primitiveTopology() != PrimitiveTopology.QUADS
                 || reorder && mesh.indexBuffer() != null || state.vertexCount() < 4 || state.vertexCount() % 4 != 0) {
+            opaque(mesh);
             return null;
         }
         int stride = state.format().getVertexSize();
@@ -104,6 +110,7 @@ public final class TerrainVertices {
         int bytes = state.vertexCount() * stride;
         var vertices = mesh.vertexBuffer().order(ByteOrder.nativeOrder());
         if (bytes > MAX_SCRATCH_BYTES || bytes != vertices.remaining() || vertices.isReadOnly()) {
+            opaque(mesh);
             return null;
         }
         int quadBytes = 4 * stride;
@@ -123,13 +130,17 @@ public final class TerrainVertices {
             int group = classify(vertices, start + quad * quadBytes + positionOffset, stride);
             int mark = group < FACES ? DirectionalTerrain.NORMAL_ALPHA + group
                 : slanted ? SlantedQuads.alpha(vertices, start + quad * quadBytes + positionOffset, stride) : -1;
-            if (colorOffset >= 0 && mark >= 0) {
+            int brightness = -1;
+            if (colorOffset >= 0) {
+                // Until here the alpha holds the corner's brightness, which moves to the texture coordinates.
                 for (int vertex = 0; vertex < 4; vertex++) {
-                    vertices.put(start + quad * quadBytes + vertex * stride + colorOffset, (byte) mark);
+                    int alpha = start + quad * quadBytes + vertex * stride + colorOffset;
+                    brightness = brightness & ~(255 << 8 * vertex) | (vertices.get(alpha) & 255) << 8 * vertex;
+                    vertices.put(alpha, (byte) mark); // -1 is 255.
                 }
             }
             if (uvOffset >= 0) {
-                SpriteCorners.mark(vertices, start + quad * quadBytes + uvOffset, stride);
+                SpriteCorners.mark(vertices, start + quad * quadBytes + uvOffset, stride, brightness);
             }
             scratch.groups[quad] = (byte) group;
             counts[group]++;
@@ -163,6 +174,18 @@ public final class TerrainVertices {
             vertices.put(start, scratch.vertices, 0, bytes);
         }
         return offsets;
+    }
+
+    /** Takes the brightness out of the alpha of a mesh that is not marked. */
+    private static void opaque(MeshData mesh) {
+        var state = mesh.drawState();
+        var color = state.format().getElement("Color");
+        var vertices = mesh.vertexBuffer();
+        if (color == null || vertices.isReadOnly()) return;
+        int stride = state.format().getVertexSize();
+        for (int at = vertices.position() + color.offset() + 3; at < vertices.limit(); at += stride) {
+            vertices.put(at, (byte) 255);
+        }
     }
 
     private static int classify(ByteBuffer data, int a, int stride) {

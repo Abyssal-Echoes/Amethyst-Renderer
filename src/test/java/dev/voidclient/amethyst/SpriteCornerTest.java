@@ -1,6 +1,7 @@
 package dev.voidclient.amethyst;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -29,6 +30,29 @@ class SpriteCornerTest {
             // The texture coordinate itself moves by far less than a texel of a 16384-texel atlas.
             assertEquals(uvs[i][0], u, 1.0F / 16384 / 64);
             assertEquals(uvs[i][1], v, 1.0F / 16384 / 64);
+        }
+    }
+
+    @Test
+    void keepsTheBrightnessAndStaysInsideTheSprite() {
+        float low = 32 / 1024F, high = 48 / 1024F;
+        var data = ByteBuffer.allocate(4 * STRIDE).order(ByteOrder.nativeOrder());
+        for (int i = 0; i < 4; i++) {
+            data.putFloat(i * STRIDE + 16, i < 2 ? low : high);
+            data.putFloat(i * STRIDE + 20, i % 2 == 0 ? low : high);
+        }
+        int[] brightness = {255, 51, 128, 0};
+        SpriteCorners.mark(data, 16, STRIDE, 255 | 51 << 8 | 128 << 16);
+        for (int i = 0; i < 4; i++) {
+            int u = data.getInt(i * STRIDE + 16), v = data.getInt(i * STRIDE + 20);
+            assertEquals(brightness[i] == 0 ? 255 : brightness[i], (u >> 1 & 15) << 4 | v >> 1 & 15);
+            assertEquals(i < 2 ? 0 : 1, u & 1);
+            assertEquals(i % 2, v & 1);
+            for (int bits : new int[] {u, v}) {
+                float at = Float.intBitsToFloat(bits);
+                assertTrue(at >= low && at <= high);
+                assertEquals((bits & 1) == 1 ? high : low, at, 0.01F / 2048);
+            }
         }
     }
 

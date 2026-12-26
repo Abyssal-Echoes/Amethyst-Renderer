@@ -1283,7 +1283,15 @@ public final class ShaderPacks {
                     name, failedCustoms);
             }
 
-            String defines = defines() + (distant ? "#define DISTANT_HORIZONS\n" : "");
+            float occlusion = 1.0F;
+            var sources = new ArrayList<>(pack.stages);
+            sources.addAll(Arrays.asList(pack.terrain, pack.water, pack.entities));
+            for (var stage : sources) {
+                if (stage != null) occlusion = PackTranslator.occlusionLevel(stage.fragment(), occlusion);
+            }
+            boolean separateAo = "true".equalsIgnoreCase(switches.getOrDefault("separateAo", "false").trim());
+            String defines = defines() + (distant ? "#define DISTANT_HORIZONS\n" : "")
+                + PackTranslator.occlusionDefines(separateAo, occlusion);
             for (var stage : pack.stages) {
                 settings(stage.vertex());
                 settings(stage.fragment());

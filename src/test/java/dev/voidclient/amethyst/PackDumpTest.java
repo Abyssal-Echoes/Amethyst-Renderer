@@ -32,6 +32,9 @@ class PackDumpTest {
         var defines = new LinkedHashMap<>(PackTranslator.STANDARD_DEFINES);
         String vendor = System.getenv("AMETHYST_PACK_VENDOR");
         if (vendor != null) defines.putAll(PackTranslator.graphicsCard(vendor, vendor));
+        // As for packs with separateAo, which most have.
+        defines.put("AMETHYST_AO_LEVEL", "1.0");
+        defines.put("AMETHYST_SEPARATE_AO", "");
         return defines;
     }
 

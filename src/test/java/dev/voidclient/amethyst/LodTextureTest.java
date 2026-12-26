@@ -136,6 +136,26 @@ class LodTextureTest {
         assertTrue(PackTranslator.link(vertex, fragment)[0].contains("layout(location = 6) out vec3 amethystUnwritten6;"));
     }
 
+    @Test void terrainFollowsThePacksCornerShading() {
+        assertEquals(0.0F, PackTranslator.occlusionLevel("const float ambientOcclusionLevel \t= 0.0;", 1.0F));
+        assertEquals(0.7F, PackTranslator.occlusionLevel("    const float ambientOcclusionLevel = 0.7;", 1.0F));
+        assertEquals(1.0F, PackTranslator.occlusionLevel("//const float ambientOcclusionLevel = 0.0;", 1.0F));
+        assertEquals("", PackTranslator.occlusionDefines(false, 1.0F));
+        String defines = PackTranslator.occlusionDefines(true, 1.0F);
+        assertTrue(defines.contains("#define AMETHYST_SEPARATE_AO"));
+        String vertex = "out vec4 tint;\nvoid main(){ tint = gl_Color; gl_Position = ftransform(); }";
+        String fragment = "in vec4 tint;\nvoid main(){ gl_FragColor = tint; }";
+        String body = PackTranslator.translate(vertex, fragment, defines, Mode.TERRAIN, List.of(), 330).vertex();
+        assertTrue(body.contains("float amethystBrightness()"));
+        assertTrue(body.contains("return vec4(tint, corner);"));
+    }
+
+    @Test void onlyRealWaterCalmsDown() {
+        String vertex = "void main(){ gl_Position = ftransform(); }", fragment = "void main(){ gl_FragColor = vec4(1.0); }";
+        assertTrue(PackTranslator.translate(vertex, fragment, "", Mode.WATER, List.of(), 330).vertex().contains("smoothstep(0.5, 0.75"));
+        assertFalse(PackTranslator.translate(vertex, fragment, "", Mode.TERRAIN, List.of(), 330).vertex().contains("smoothstep(0.5, 0.75"));
+    }
+
     @Test void packsLearnWhoMadeTheGraphicsCard() {
         assertEquals(Set.of("MC_GL_VENDOR_NVIDIA", "MC_GL_RENDERER_GEFORCE"),
             PackTranslator.graphicsCard("NVIDIA", "NVIDIA GeForce RTX 4090").keySet());

@@ -158,3 +158,10 @@ file main/java/dev/voidclient/amethyst/mixin/FogRendererMixin.java
 remove test/java/dev/voidclient/amethyst/worldgen/SurfaceRulesTest.java
 file test/java/dev/voidclient/amethyst/WaterBlendPipelineTest.java
 -            assertEquals(formats[i], states[i].format());
+
+Terrain keeps the brightness of its corners apart from the color here.
+remove main/java/dev/voidclient/amethyst/mixin/ModelBlockRendererMixin.java
+remove main/java/dev/voidclient/amethyst/mixin/SectionCompilerMixin.java
+file main/resources/amethyst.mixins.json
+-    "ModelBlockRendererMixin",
+-    "SectionCompilerMixin",

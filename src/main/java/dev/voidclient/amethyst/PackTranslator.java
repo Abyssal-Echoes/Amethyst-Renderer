@@ -198,6 +198,21 @@ final class PackTranslator {
         return map;
     }
 
+    private static final Pattern OCCLUSION = Pattern.compile(
+        "(?m)^\\s*const\\s+float\\s+ambientOcclusionLevel\\s*=\\s*(\\d*\\.?\\d+)");
+
+    /** How much of the game's corner shading a program asks for, or {@code before} when it does not say. */
+    static float occlusionLevel(String source, float before) {
+        var match = source == null ? null : OCCLUSION.matcher(source);
+        return match != null && match.find() ? Math.clamp(Float.parseFloat(match.group(1)), 0.0F, 1.0F) : before;
+    }
+
+    /** What terrain programs need to follow a pack's {@code separateAo} and occlusion level, or nothing. */
+    static String occlusionDefines(boolean separate, float level) {
+        return !separate && level == 1.0F ? "" : "#define AMETHYST_AO_LEVEL " + level + "\n"
+            + (separate ? "#define AMETHYST_SEPARATE_AO\n" : "");
+    }
+
     /** Macros as {@code #define} lines. */
     static String defineLines(Map<String, String> defines) {
         var out = new StringBuilder();
@@ -2561,7 +2576,21 @@ final class PackTranslator {
                         #endif
                         // Minecraft darkens block sides by direction; packs light faces themselves.
                         const float shades[7] = float[7](0.6, 0.6, 1.0, 0.5, 0.8, 0.8, 1.0);
-                        return vec4(min(Color.rgb / shades[amethystFace()], vec3(1.0)), 1.0);
+                        float shade = shades[amethystFace()];
+                        #ifdef AMETHYST_AO_LEVEL
+                        // The pack changes the game's corner shading, or wants it in the alpha instead of the color.
+                        float brightness = amethystBrightness();
+                        if (brightness > 0.0 && brightness < 1.0) {
+                            float corner = mix(1.0, min(brightness / shade, 1.0), AMETHYST_AO_LEVEL);
+                            vec3 tint = min(Color.rgb / brightness, vec3(1.0));
+                            #ifdef AMETHYST_SEPARATE_AO
+                            return vec4(tint, corner);
+                            #else
+                            return vec4(tint * corner, 1.0);
+                            #endif
+                        }
+                        #endif
+                        return vec4(min(Color.rgb / shade, vec3(1.0)), 1.0);
                     }
                     #define amethystModel amethystModelOf()
                     #define amethystNormal amethystNormalOf()
@@ -2743,6 +2772,7 @@ final class PackTranslator {
                     + " * (amethystF_gbufferModelView * vec4(amethystModel, 1.0));\n")
                     // The glint lies on what is already drawn and only passes at its exact depth, so it cannot be shifted.
                     .append(mode == Mode.GLINT ? PLACE_EXACTLY.replace("#ifdef AMETHYST_DISTANT", "#if 1") : PLACE_EXACTLY);
+                if (mode == Mode.WATER) out.append(CALM_WATER);
             }
             if (!fragment && mode == Mode.LINE && !Pattern.compile("\\bgl_Vertex(ID|Index)\\b").matcher(body).find()) {
                 // Widened on screen as the game's line shader does, around where the pack put the line's end;
@@ -2811,6 +2841,17 @@ final class PackTranslator {
             } else {
                 gl_Position = amethystProjMat * (AMETHYST_PACK_PROJECTION_INVERSE * gl_Position);
             }
+        """;
+
+    /**
+     * Packs lower and raise the water's surface with waves, but not that of distant water. Seen across the last chunks,
+     * the step between the two let the sea floor through as a thin dark line on Complementary Reimagined. Waves this
+     * far away are smaller than a pixel, so they calm down before the real water ends.
+     */
+    static final String CALM_WATER = """
+            #ifdef DISTANT_HORIZONS
+            gl_Position = mix(gl_Position, amethystExact, smoothstep(0.5, 0.75, length(amethystModel.xz) / amethystF_far));
+            #endif
         """;
 
     private static final Pattern GEOMETRY_INPUT_LAYOUT = Pattern.compile(

@@ -33,6 +33,30 @@ final class SpriteCorners {
         }
     }
 
+    /**
+     * As {@link #mark(ByteBuffer, int, int)}, and keeps how bright the game's corner shading left each corner in the
+     * next four bits of both coordinates: many packs want it apart from the color ({@code separateAo}), and once
+     * multiplied into the color it cannot be told from the biome's tint. The coordinates only move inwards, by less than
+     * a hundredth of a texel, so no pixel on an edge reads the sprite beside its own.
+     *
+     * @param brightness 8 bits for each corner, the first lowest; 0 counts as 255
+     */
+    static void mark(ByteBuffer data, int at, int stride, int brightness) {
+        mark(data, at, stride);
+        for (int vertex = 0; vertex < 4; vertex++) {
+            int u = at + vertex * stride, value = brightness >>> 8 * vertex & 255;
+            if (value == 0) value = 255;
+            data.putInt(u, withBits(data.getInt(u), value >> 4));
+            data.putInt(u + Float.BYTES, withBits(data.getInt(u + Float.BYTES), value & 15));
+        }
+    }
+
+    /** Puts four bits above the lowest one, moving a coordinate marked as a right or bottom edge down, others up. */
+    static int withBits(int coordinate, int bits) {
+        int edge = coordinate & 1;
+        return (coordinate & ~31) + (edge == 1 ? -32 : 32) | bits << 1 | edge;
+    }
+
     static float withLowBit(float value, boolean set) {
         return Float.intBitsToFloat((Float.floatToRawIntBits(value) & ~1) | (set ? 1 : 0));
     }
