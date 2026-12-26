@@ -165,7 +165,7 @@ final class FarWorld implements AutoCloseable {
             double x = tile.key.x * size - cameraX, z = tile.key.z * size - cameraZ;
             if (!view.isVisible(x, tile.low - cameraY, z, x + size, tile.high - cameraY, z + size)) continue;
             tile.offset = new Vector3f((float) x, (float) -cameraY, (float) z);
-            tile.parameters = new Matrix4f().m00((float) (size / CELLS)).m02(1.0F).m03((float) near);
+            tile.parameters = new Matrix4f().m00((float) (size / CELLS)).m02((float) far).m03((float) near);
             visible.add(tile);
         }
         drawRotation = turned;

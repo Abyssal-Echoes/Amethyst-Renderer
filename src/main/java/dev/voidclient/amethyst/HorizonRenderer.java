@@ -652,8 +652,14 @@ public final class HorizonRenderer implements AutoCloseable {
     /** How far any distant terrain reaches in this frame, in blocks, as shader packs are told. */
     private static int reach;
 
+    /**
+     * The most that packs are told, 16,384 chunks. They measure clouds, fog and light shafts by it, and with the whole
+     * world Photon's picture was black. Land farther than this is drawn too, in the fog they have there.
+     */
+    private static final int PACK_REACH = 262_144;
+
     static int reach() {
-        return Math.max(reach, Math.max(GraphicsProfiles.horizonDistance(), 0) * 16);
+        return Math.min(PACK_REACH, Math.max(reach, Math.max(GraphicsProfiles.horizonDistance(), 0) * 16));
     }
 
     /** Readies this frame's distant terrain to be drawn again; call before opening the pass that draws it. */

@@ -2747,7 +2747,7 @@ final class PackTranslator {
             }
             out.append("void main() {\n");
             if (fragment && mode.distant()) {
-                out.append("#ifdef AMETHYST_FAR\n    amethystFarFade(amethystTextureMat[0][3], length(amethystPlace()));\n");
+                out.append("#ifdef AMETHYST_FAR\n    amethystFarFade(amethystTextureMat[0][2], amethystTextureMat[0][3], length(amethystPlace()));\n");
                 // Only where there is water: the cells of the height field that reach the shore are cut off half way.
                 if (handsOver && (mode == Mode.LOD_WATER || mode == Mode.DH_WATER)) {
                     out.append("    if (amethystCell.x < 0.5) discard;\n");

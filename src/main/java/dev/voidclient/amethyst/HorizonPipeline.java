@@ -238,10 +238,11 @@ public final class HorizonPipeline {
                                                         : threshold >= opacity * edge)) discard;
             }
         }
-        // The exact complement, for the height field past the edge.
-        void amethystFarFade(float reach, float away) {
-            float edge = 1.0 - smoothstep(reach * 0.91, reach, away);
-            if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) < edge) discard;
+        // The exact complement, for the height field past the edge, which ends the same way at its own.
+        void amethystFarFade(float end, float reach, float away) {
+            float edge = 1.0 - smoothstep(reach * 0.91, reach, away), last = 1.0 - smoothstep(end * 0.91, end, away);
+            float threshold = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+            if (threshold < edge || threshold >= last) discard;
         }
         """;
 

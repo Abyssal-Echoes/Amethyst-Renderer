@@ -349,13 +349,14 @@ public final class ShaderPacks {
         layout(location = 3) out vec4 dhDepthOpaque;
         void main() {
         #ifdef AMETHYST_FAR
-            amethystFarFade(coverage.y, away);
+            amethystFarFade(coverage.x, coverage.y, away);
             if (cell.x < 0.5) discard;
         #else
             amethystFade(coverage.x, coverage.y, away);
             amethystHandOver(drawnChunks, cell);
         #endif
-            float depth = clamp(depthZW.x / depthZW.y * 0.5 + 0.5, 0.0, 1.0);
+            // Never 1, which is sky.
+            float depth = clamp(depthZW.x / depthZW.y * 0.5 + 0.5, 0.0, 0.99999994);
             bool dh = DepthParams.x > 0.5;
             packDepth = vec4(dh ? 1.0 : depth, 0.0, 0.0, 1.0);
             packDepthOpaque = packDepth;
@@ -390,7 +391,8 @@ public final class ShaderPacks {
             if (raw <= 0.0 || raw > %1$s * 1000.0) discard;
             float w = %1$s / raw;
             vec4 clip = DepthFromClip * vec4((uv * 2.0 - 1.0) * w, 1.0, w);
-            float depth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
+            // Never 1, which is sky.
+            float depth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 0.99999994);
             bool dh = DepthParams.x > 0.5;
             packDepth = vec4(dh ? 1.0 : depth, 0.0, 0.0, 1.0);
             packDepthOpaque = packDepth;
