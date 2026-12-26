@@ -62,7 +62,6 @@ import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.FogType;
 import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -770,7 +769,7 @@ public final class ShaderPacks {
         EntityDraws.holdOverlays(renderer != null && renderer.failed == null);
         if (renderer != null && renderer.failed == null && (renderer.entities != null
                 || renderer.entitiesTranslucent != null || renderer.weather != null || !renderer.drawPasses.isEmpty())) {
-            EntityDraws.lateParticles = Minecraft.getInstance().gameRenderer.mainCamera().getFluidInCamera() == FogType.WATER
+            EntityDraws.lateParticles = PackUniforms.underWater
                 && "after".equalsIgnoreCase(renderer.switches.getOrDefault("particles.ordering", "").trim());
             EntityDraws.begin(EntityDraws.LEVEL);
         } else {

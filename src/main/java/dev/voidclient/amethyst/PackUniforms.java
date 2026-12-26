@@ -93,6 +93,8 @@ final class PackUniforms {
     final Matrix4f shadowView = new Matrix4f();
     final Matrix4f shadowProjection = new Matrix4f();
     float shadowDistance = 160.0F;
+    /** Whether the camera was under water in the last frame drawn with a pack. */
+    static boolean underWater;
     /** The End flash's intensity last frame. */
     private float previousEndFlash;
     int shadowResolution = 1024;
@@ -209,6 +211,7 @@ final class PackUniforms {
             .putFloat(0.0F);
         out.putInt(frame % 720720).putInt((int) (((time % 24000) + 24000) % 24000)).putInt((int) (time / 24000))
             .putInt(level == null ? 0 : (int) ((time / 24000 % 8 + 8) % 8));
+        underWater = camera.fogType == FogType.WATER;
         out.putInt(camera.fogType == FogType.WATER ? 1 : camera.fogType == FogType.LAVA ? 2
             : camera.fogType == FogType.POWDER_SNOW ? 3 : 0);
         out.putInt(minecraft.gui != null && minecraft.gui.hud.isHidden() ? 1 : 0);
