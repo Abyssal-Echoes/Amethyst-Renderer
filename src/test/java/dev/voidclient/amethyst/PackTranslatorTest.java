@@ -319,4 +319,15 @@ class PackTranslatorTest {
         assertTrue(smoothing.contains(", 30.0, 10.0);"));
         assertTrue(customs.stream().anyMatch(value -> value.expression().contains(PackBiome.number("plains") + ".0")));
     }
+
+    @Test
+    void hurtMobsKeepTheirColor() {
+        var program = PackTranslator.translate("void main() { gl_Position = ftransform(); }",
+            "uniform vec4 entityColor;\nvoid main() { gl_FragData[0] = entityColor; }", "", PackTranslator.Mode.ENTITY, java.util.List.of(), 330);
+        assertTrue(program.vertex().contains("amethystEntityColorOut = amethystEntityColor;"));
+        assertTrue(program.fragment().contains("flat in vec4 amethystEntityColor;"));
+        assertFalse(PackTranslator.translate("void main() { gl_Position = ftransform(); }",
+            "uniform vec4 entityColor;\nvoid main() { gl_FragData[0] = entityColor; }", "", PackTranslator.Mode.TERRAIN, java.util.List.of(), 330)
+            .fragment().contains("amethystEntityColor"));
+    }
 }

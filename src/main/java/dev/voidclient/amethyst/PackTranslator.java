@@ -1080,10 +1080,11 @@ final class PackTranslator {
         if (geometry != null) {
             geometryStage = new Stage(geometry, false, mode, customNames);
             geometryStage.geometry = true;
-            vertexStage.geometryFollows = true;
+            vertexStage.geometryFollows = fragmentStage.geometryFollows = true;
         }
         vertexStage.scan(samplers, aliases);
         fragmentStage.scan(samplers, aliases);
+        vertexStage.overlay |= fragmentStage.overlay;
         vertexStage.handsOver = fragmentStage.handsOver = geometryStage == null && mode.distant();
         if (geometryStage == null && (mode == Mode.DH_TERRAIN || mode == Mode.LOD)) {
             samplers.put("amethystDistantAtlas", "sampler2D");
@@ -1904,6 +1905,8 @@ final class PackTranslator {
         boolean cutout;
         /** Whether distant faces leave out chunks the game has begun to draw; needs a value of its own per vertex. */
         boolean handsOver;
+        /** Whether it reads entityColor, the red of a hurt mob or the white of a creeper about to explode. */
+        boolean overlay;
         String lodColor;
 
         Stage(String source, boolean fragment, Mode mode, Set<String> customs) {
@@ -2035,6 +2038,10 @@ final class PackTranslator {
                 case "textureMatrix" -> "mat4(1.0)";
                 case "atlasSize" -> mode.terrainVertices() ? type + "(amethystTextureSize)" : type + "(1024)";
                 case "alphaTestRef" -> "AMETHYST_ALPHA_REF";
+                case "entityColor" -> {
+                    overlay = mode.entityVertices() && mode.layout() == Mode.Layout.ENTITY && type.equals("vec4");
+                    yield overlay ? "amethystEntityColor" : type + "(0)";
+                }
                 case "entityId" -> mode.entityVertices() ? type + "(amethystDrawIds.x)" : type + "(-1)";
                 case "blockEntityId" -> mode.entityVertices() ? type + "(amethystDrawIds.y)" : type + "(-1)";
                 case "currentRenderedItemId" -> mode.entityVertices() ? type + "(amethystDrawIds.z)" : type + "(-1)";
@@ -2774,6 +2781,16 @@ final class PackTranslator {
             if (!fragment && lodTexture) out.append(LodTexture.VERTEX);
             if (fragment && lodColor != null) out.append(LodTexture.FRAGMENT).append(LodTexture.DH);
             if (fragment && lodTexture) out.append(LodTexture.FRAGMENT).append(LodTexture.TERRAIN);
+            if (overlay && (fragment || geometry)) {
+                out.append(geometry || geometryFollows ? "#define amethystEntityColor vec4(0.0)\n"
+                    : "layout(location = 45) flat in vec4 amethystEntityColor;\n");
+            } else if (overlay) {
+                // What the game's overlay texture holds at these coordinates, with alpha as how much of it shows, as in Iris.
+                out.append("""
+                    vec4 amethystEntityColor = UV1.y < 8 ? vec4(1.0, 0.0, 0.0, 77.0 / 255.0) : vec4(vec3(1.0), float(UV1.x) * 0.05);
+                    """);
+                if (!geometryFollows) out.append("layout(location = 45) flat out vec4 amethystEntityColorOut;\n");
+            }
             for (var line : setup) {
                 out.append(line).append('\n');
             }
@@ -2837,6 +2854,7 @@ final class PackTranslator {
                 out.append("#ifdef AMETHYST_WATER_INSIDE\n    if (!(").append(near).append(")) discard;\n#endif\n");
                 out.append("#ifdef AMETHYST_WATER_OUTSIDE\n    if (").append(near).append(") discard;\n#endif\n");
             }
+            if (!fragment && overlay && !geometryFollows) out.append("    amethystEntityColorOut = amethystEntityColor;\n");
             if (cutout) out.append(fragment ? "    amethystCutout();\n" : "    amethystLodCutout = amethystCutoutOf();\n");
             if (!fragment && lodTexture) out.append("    amethystLodUV = amethystLodCoordinates();\n");
             if (!fragment && handsOver) {
