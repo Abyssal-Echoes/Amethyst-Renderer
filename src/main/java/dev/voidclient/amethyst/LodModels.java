@@ -235,6 +235,11 @@ final class LodModels {
                 tintIndex = quad.materialInfo().tintIndex();
             }
         }
+        // Leaves share a model whose faces ask for a tint, but the game has none for cherry, azalea and other leaves
+        // with a color of their own. Tinted like oak, distant cherry trees were yellow.
+        if (tintIndex >= 0 && Minecraft.getInstance().getBlockColors().getTintSource(state, tintIndex) == null) {
+            tintIndex = -1;
+        }
         var tiles = new int[6];
         var depths = new int[6];
         var flags = new int[6];

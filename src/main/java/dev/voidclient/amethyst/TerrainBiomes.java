@@ -261,7 +261,7 @@ record TerrainBiomes(long seed, Lookup lookup) {
             return switch (this) {
                 case BIRCH -> FoliageColor.FOLIAGE_BIRCH & 0xffffff;
                 case SPRUCE -> FoliageColor.FOLIAGE_EVERGREEN & 0xffffff;
-                case CHERRY, RED_POPLAR, ORANGE_POPLAR, YELLOW_POPLAR, RED_CAP, BROWN_CAP -> 0xffffff;
+                case CHERRY, PALE_OAK, RED_POPLAR, ORANGE_POPLAR, YELLOW_POPLAR, RED_CAP, BROWN_CAP -> 0xffffff;
                 default -> foliage;
             };
         }

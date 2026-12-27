@@ -7,6 +7,7 @@
 - Distant forests keep their dark color to the horizon. Past 2,048 blocks they turned into pale meadows.
 - With Detailed distant terrain, trees and ground blocks reach 3,072 blocks instead of 2,048, and biome edges past that
   are twice as fine.
+- Distant cherry, azalea, pale oak and poplar leaves were tinted like oak: cherry trees turned yellow.
 
 ## 0.1.0-alpha.39
 
