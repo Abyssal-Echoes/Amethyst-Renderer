@@ -422,9 +422,12 @@ final class ShaderPack {
         }
         sky = program(source, "gbuffers_skybasic", defines);
         water = program(source, "gbuffers_water", defines);
-        entities = first(source, defines, "gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured");
-        hand = first(source, defines, "gbuffers_hand", "gbuffers_textured_lit", "gbuffers_textured");
-        weather = first(source, defines, "gbuffers_weather", "gbuffers_textured_lit", "gbuffers_textured");
+        entities = first(source, defines, "gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured",
+            "gbuffers_basic");
+        hand = first(source, defines, "gbuffers_hand", "gbuffers_textured_lit", "gbuffers_textured",
+            "gbuffers_basic");
+        weather = first(source, defines, "gbuffers_weather", "gbuffers_textured_lit", "gbuffers_textured",
+            "gbuffers_basic");
         clouds = program(source, "gbuffers_clouds", defines);
         hidesClouds = (properties != null && CLOUDS_OFF.matcher(properties).find()) || (clouds != null && alwaysDiscards(clouds.fragment()));
         String blocks = source.read("/block.properties");

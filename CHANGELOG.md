@@ -4,6 +4,7 @@
 
 - Enchanted items are no longer invisible or see-through with shader packs, in the hand, on the ground and held by mobs.
   Enchanted armor gets the light of the pack, and the glint follows the Glint Strength setting.
+- Mobs and items are no longer plain white with packs that have only a basic program for them, such as MCVHSV2.
 
 ## 0.1.0-alpha.40
 
