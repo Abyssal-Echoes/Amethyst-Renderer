@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0-alpha.40
+
+- Colored lights of shader packs work: Photon's flickered from frame to frame, and Complementary showed an error saying
+  that OptiFine does not support them.
+- Mobs that are hurt turn red with shader packs, and creepers flash white.
+- Shadow edges are smoother and shimmer less with most shader packs, as in Iris.
+- Photon's sky, clouds and weather match Iris. Packs learn the biome, its temperature and its rainfall, and values that
+  packs change slowly do change slowly.
+- White specks over the land with Photon, seen from inside its clouds.
+- The game's dark screen corners stay away with packs that turn them off.
+
 ## 0.1.0-alpha.39
 
 - Distant terrain no longer ends at 2,048 chunks with a shader pack: the pack draws the shape of the land past that too.
