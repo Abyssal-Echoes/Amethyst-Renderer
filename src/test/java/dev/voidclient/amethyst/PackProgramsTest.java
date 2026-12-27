@@ -72,4 +72,11 @@ class PackProgramsTest {
             + "    if (color.a < 0.1) discard;\n    gl_FragData[0] = color;\n}\n"));
         assertFalse(ShaderPack.alwaysDiscards(null));
     }
+
+    @org.junit.jupiter.api.Test
+    void packsFindTheFeaturesTheyAskFor() {
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of("IRIS_FEATURE_CUSTOM_IMAGES", "IRIS_FEATURE_SSBO"),
+            ShaderPack.features("a = b\n  iris.features.optional = CUSTOM_IMAGES \\\n SSBO FADE_VARIABLE\nc = SSBO\n").keySet());
+        org.junit.jupiter.api.Assertions.assertTrue(ShaderPack.features("#iris.features.optional = SSBO\n").isEmpty());
+    }
 }

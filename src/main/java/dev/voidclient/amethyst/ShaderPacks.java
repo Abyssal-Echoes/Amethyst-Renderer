@@ -1345,7 +1345,7 @@ public final class ShaderPacks {
                 if (stage != null) occlusion = PackTranslator.occlusionLevel(stage.fragment(), occlusion);
             }
             boolean separateAo = "true".equalsIgnoreCase(switches.getOrDefault("separateAo", "false").trim());
-            String defines = defines() + (distant ? "#define DISTANT_HORIZONS\n" : "")
+            String defines = defines() + PackTranslator.defineLines(pack.features) + (distant ? "#define DISTANT_HORIZONS\n" : "")
                 + PackTranslator.occlusionDefines(separateAo, occlusion);
             for (var stage : pack.stages) {
                 settings(stage.vertex());

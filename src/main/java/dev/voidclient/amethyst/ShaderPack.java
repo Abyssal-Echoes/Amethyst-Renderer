@@ -304,6 +304,29 @@ final class ShaderPack {
         return fallback == null ? "" : fallback;
     }
 
+    /** What of Iris's optional features Amethyst has. A pack asks for those it can use and finds a macro for each. */
+    private static final Set<String> FEATURES = Set.of("CUSTOM_IMAGES", "SSBO", "COMPUTE_SHADERS");
+    private static final Pattern FEATURE_LIST = Pattern.compile(
+        "(?m)^[ \\t]*iris\\.features\\.(?:optional|required)[ \\t]*=((?:[^\\r\\n\\\\]|\\\\\\r?\\n)*)");
+    /** The macros of the features this pack asks for and gets. */
+    Map<String, String> features = Map.of();
+
+    /**
+     * Without these, Complementary takes the game for OptiFine and shows an error in place of colored lighting, and
+     * other packs leave theirs out.
+     */
+    static Map<String, String> features(String properties) {
+        var found = new LinkedHashMap<String, String>();
+        if (properties == null) return found;
+        var lists = FEATURE_LIST.matcher(properties);
+        while (lists.find()) {
+            for (String name : lists.group(1).replace("\\", " ").trim().split("\\s+")) {
+                if (FEATURES.contains(name)) found.put("IRIS_FEATURE_" + name, "");
+            }
+        }
+        return found;
+    }
+
     private void read(Source raw, String dimension, Map<String, String> defines) throws IOException {
         // Options first: they are found in every source file and change those files as they are read.
         var sources = new HashMap<String, String>();
@@ -336,6 +359,9 @@ final class ShaderPack {
         };
         // Option values reach programs through the rewritten lines; shaders.properties and its conditions see them
         // as macros, as in Iris.
+        features = features(raw.read("/shaders.properties"));
+        defines = new LinkedHashMap<>(defines);
+        defines.putAll(features);
         var all = new LinkedHashMap<String, String>(defines);
         all.putAll(options.macros());
         macros = all;

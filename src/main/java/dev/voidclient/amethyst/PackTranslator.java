@@ -149,6 +149,8 @@ final class PackTranslator {
         // so packs take the code they wrote and tested for Iris. IRIS_VERSION stays undefined: features that need a
         // given Iris release, such as compute programs and custom images, are not all there.
         map.put("IS_IRIS", "");
+        // What Complementary asks for in place of Iris 1.11.3 or newer: at_midBlock leads to a block's exact center.
+        map.put("EUPHORIA_PATCHES_AT_MIDBLOCK_FIX", "");
         map.put("MC_RENDER_QUALITY", "1.0");
         map.put("MC_SHADOW_QUALITY", "1.0");
         map.put("MC_HAND_DEPTH", "0.125");

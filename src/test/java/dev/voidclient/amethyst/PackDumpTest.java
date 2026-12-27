@@ -85,7 +85,7 @@ class PackDumpTest {
                     for (var entry : pack.computes.entrySet()) {
                         for (var compute : entry.getValue()) {
                             var program = PackTranslator.translateCompute(compute.source(),
-                                PackTranslator.defineLines(standard()) + "#define DISTANT_HORIZONS\n", customs,
+                                PackTranslator.defineLines(standard()) + PackTranslator.defineLines(pack.features) + "#define DISTANT_HORIZONS\n", customs,
                                 compute.version());
                             Files.writeString(out.resolve(compute.name() + ".comp"), program.fragment()
                                 + (program.unsupportedSampler() == null ? "" : "\n// UNSUPPORTED " + program.unsupportedSampler())
@@ -110,7 +110,7 @@ class PackDumpTest {
                             : stage == pack.sky ? PackTranslator.Mode.SKY
                             : stage == pack.shadow ? PackTranslator.Mode.SHADOW
                             : stage.name().equals("final") ? PackTranslator.Mode.FINAL : PackTranslator.Mode.FULLSCREEN;
-                        var program = translate(stage, PackTranslator.defineLines(standard()) + "#define DISTANT_HORIZONS\n", mode, customs);
+                        var program = translate(stage, PackTranslator.defineLines(standard()) + PackTranslator.defineLines(pack.features) + "#define DISTANT_HORIZONS\n", mode, customs);
                         if (program.geometry() != null) {
                             Files.writeString(out.resolve(stage.name() + ".geom"), program.geometry());
                         }
@@ -173,7 +173,7 @@ class PackDumpTest {
                     }
                     for (var entry : extra.entrySet()) {
                         var stage = (ShaderPack.Stage) entry.getValue()[0];
-                        var program = translate(stage, PackTranslator.defineLines(standard()) + "#define DISTANT_HORIZONS\n",
+                        var program = translate(stage, PackTranslator.defineLines(standard()) + PackTranslator.defineLines(pack.features) + "#define DISTANT_HORIZONS\n",
                             (PackTranslator.Mode) entry.getValue()[1], customs);
                         if (program.geometry() != null) {
                             Files.writeString(out.resolve("amethyst_" + entry.getKey() + ".geom"), program.geometry());
