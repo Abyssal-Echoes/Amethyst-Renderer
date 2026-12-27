@@ -2017,6 +2017,9 @@ final class PackTranslator {
                 case "vaNormal" -> convert("amethystNormal", "vec3", type);
                 case "mc_midTexCoord" -> convert(mode.terrainVertices() ? "amethystMidUv()" : uv(), "vec2", type);
                 case "at_tangent" -> convert("amethystTangent", "vec4", type);
+                // From the vertex to its block's center, in 64ths of a block, as in Iris.
+                case "at_midBlock" -> mode.terrainVertices()
+                    ? convert("vec4((amethystBlockOf() + 0.5 - Position) * 64.0, 0.0)", "vec4", type) : type + "(0)";
                 case "mc_Entity" -> convert("vec4(amethystBlockId(), 0.0, 0.0, 0.0)", "vec4", type);
                 default -> type + "(0)";
             };

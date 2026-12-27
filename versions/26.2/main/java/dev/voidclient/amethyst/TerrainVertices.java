@@ -41,6 +41,12 @@ public final class TerrainVertices {
             uvec2 bits = (floatBitsToUint(UV0) >> 1u) & 15u;
             return float((bits.x << 4u) | bits.y) / 255.0;
         }
+        // The block a vertex belongs to, counted from the section's corner; see SpriteCorners.
+        vec3 amethystBlockOf() {
+            uvec2 bits = (floatBitsToUint(UV0) >> 5u) & 7u;
+            uint block = bits.x | (bits.y << 3u);
+            return floor(Position) + vec3(uvec3(block, block >> 2u, block >> 4u) & 3u) - 2.0;
+        }
         """;
     private static final int FACES = 6;
     private static final int UNCLASSIFIED = FACES;
@@ -193,7 +199,8 @@ public final class TerrainVertices {
                 }
             }
             if (uvOffset >= 0) {
-                SpriteCorners.mark(vertices, start + quad * quadBytes + uvOffset, stride, brightness);
+                SpriteCorners.mark(vertices, start + quad * quadBytes + uvOffset, stride, brightness,
+                    start + quad * quadBytes + positionOffset);
             }
             scratch.groups[quad] = (byte) group;
             counts[group]++;

@@ -42,7 +42,7 @@ class SpriteCornerTest {
             data.putFloat(i * STRIDE + 20, i % 2 == 0 ? low : high);
         }
         int[] brightness = {255, 51, 128, 0};
-        SpriteCorners.mark(data, 16, STRIDE, 255 | 51 << 8 | 128 << 16);
+        SpriteCorners.mark(data, 16, STRIDE, 255 | 51 << 8 | 128 << 16, 0);
         for (int i = 0; i < 4; i++) {
             int u = data.getInt(i * STRIDE + 16), v = data.getInt(i * STRIDE + 20);
             assertEquals(brightness[i] == 0 ? 255 : brightness[i], (u >> 1 & 15) << 4 | v >> 1 & 15);
@@ -51,7 +51,30 @@ class SpriteCornerTest {
             for (int bits : new int[] {u, v}) {
                 float at = Float.intBitsToFloat(bits);
                 assertTrue(at >= low && at <= high);
-                assertEquals((bits & 1) == 1 ? high : low, at, 0.01F / 2048);
+                assertEquals((bits & 1) == 1 ? high : low, at, 0.05F / 2048);
+            }
+        }
+    }
+
+    @Test
+    void keepsTheBlockOfAQuad() {
+        // Block 3, 5, 15: its top face, and one of a torch's planes, which ends on the block's borders.
+        float[][][] quads = {{{3, 6, 15}, {3, 6, 16}, {4, 6, 16}, {4, 6, 15}},
+            {{3.4375F, 6, 15}, {3.4375F, 5, 15}, {3.4375F, 5, 16}, {3.4375F, 6, 16}}};
+        for (var quad : quads) {
+            var data = ByteBuffer.allocate(4 * STRIDE).order(ByteOrder.nativeOrder());
+            for (int i = 0; i < 4; i++) {
+                for (int axis = 0; axis < 3; axis++) data.putFloat(i * STRIDE + axis * 4, quad[i][axis]);
+                data.putFloat(i * STRIDE + 16, i < 2 ? 0.25F : 0.5F);
+                data.putFloat(i * STRIDE + 20, i % 2 == 0 ? 0.25F : 0.5F);
+            }
+            SpriteCorners.mark(data, 16, STRIDE, -1, 0);
+            for (int i = 0; i < 4; i++) {
+                int bits = data.getInt(i * STRIDE + 16) >> 5 & 7 | (data.getInt(i * STRIDE + 20) >> 5 & 7) << 3;
+                assertEquals(3, (int) Math.floor(quad[i][0]) + (bits & 3) - 2);
+                assertEquals(5, (int) Math.floor(quad[i][1]) + (bits >> 2 & 3) - 2);
+                assertEquals(15, (int) Math.floor(quad[i][2]) + (bits >> 4 & 3) - 2);
+                assertEquals(255, (data.getInt(i * STRIDE + 16) >> 1 & 15) << 4 | data.getInt(i * STRIDE + 20) >> 1 & 15);
             }
         }
     }

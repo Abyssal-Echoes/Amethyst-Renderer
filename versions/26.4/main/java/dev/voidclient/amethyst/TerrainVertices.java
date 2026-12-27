@@ -50,6 +50,10 @@ public final class TerrainVertices {
         float amethystBrightness() {
             return float((amethystFace0.z >> (8u * uint(amethystCorner))) & 255u) / 255.0;
         }
+        // The block a vertex belongs to, counted from the section's corner. The face's place can be off by a plant's shift.
+        vec3 amethystBlockOf() {
+            return floor((vec3(uvec3(amethystFace0.x, amethystFace0.x >> 8u, amethystFace0.x >> 16u) & 255u) - 7.0) / 15.0 + 0.5);
+        }
         """;
     private static final int TEXEL = 16;
     private static final int FACE = PulledFormats.TERRAIN_FACE_SIZE;
