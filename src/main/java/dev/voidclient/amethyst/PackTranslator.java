@@ -1750,20 +1750,27 @@ final class PackTranslator {
             #define texture2DGradARB textureGrad
             #define texture2DProj textureProj
             #define texelFetch2D texelFetch
-            #define shadow2D(s, c) vec4(step(amethystRef((c).z), texture(s, (c).xy).r))
-            #define shadow2DLod(s, c, l) vec4(step(amethystRef((c).z), textureLod(s, (c).xy, l).r))
+            #define shadow2D(s, c) vec4(amethystShade(s, (c).xy, (c).z))
+            #define shadow2DLod(s, c, l) vec4(amethystShade(s, (c).xy, (c).z))
             #define sampler2DShadow sampler2D
             // Iris's shadow depth is fixed point, so OpenGL clamps the reference to 0..1 before comparing: a point past
             // the far plane is lit where nothing was drawn, as it is there.
             float amethystRef(float z) { return clamp(z, 0.0, 1.0); }
+            // As the graphics card compares for a shadow sampler: the four nearest texels each, then blended. With only
+            // the nearest one, packs that spread their samples with noise (Photon) had shadow edges that shimmered.
+            float amethystShade(sampler2D s, vec2 p, float z) {
+                vec2 size = vec2(textureSize(s, 0)), at = p * size - 0.5, part = fract(at);
+                vec4 lit = step(vec4(amethystRef(z)), textureGather(s, (floor(at) + 1.0) / size));
+                return mix(mix(lit.w, lit.z, part.x), mix(lit.x, lit.y, part.x), part.y);
+            }
             #define gl_VertexID gl_VertexIndex
-            float amethystShadow_texture(sampler2D s, vec3 c) { return step(amethystRef(c.z), texture(s, c.xy).r); }
+            float amethystShadow_texture(sampler2D s, vec3 c) { return amethystShade(s, c.xy, c.z); }
             vec4 amethystShadow_texture(sampler2D s, vec2 c) { return texture(s, c); }
             vec4 amethystShadow_textureLod(sampler2D s, vec2 c, float l) { return textureLod(s, c, l); }
-            float amethystShadow_texture(sampler2D s, vec4 c) { return step(amethystRef(c.z / c.w), texture(s, c.xy / c.w).r); }
-            float amethystShadow_textureLod(sampler2D s, vec3 c, float l) { return step(amethystRef(c.z), textureLod(s, c.xy, l).r); }
-            #define amethystShadow_textureOffset(s, c, o) step(amethystRef((c).z), textureOffset(s, (c).xy, o).r)
-            #define amethystShadow_textureLodOffset(s, c, l, o) step(amethystRef((c).z), textureLodOffset(s, (c).xy, l, o).r)
+            float amethystShadow_texture(sampler2D s, vec4 c) { return amethystShade(s, c.xy / c.w, c.z / c.w); }
+            float amethystShadow_textureLod(sampler2D s, vec3 c, float l) { return amethystShade(s, c.xy, c.z); }
+            #define amethystShadow_textureOffset(s, c, o) amethystShade(s, (c).xy + vec2(o) / vec2(textureSize(s, 0)), (c).z)
+            #define amethystShadow_textureLodOffset(s, c, l, o) amethystShade(s, (c).xy + vec2(o) / vec2(textureSize(s, 0)), (c).z)
             #define amethystShadow_texture2D amethystShadow_texture
             #define amethystShadow_texture2DLod amethystShadow_textureLod
             #define amethystShadow_shadow2D(s, c) vec4(amethystShadow_texture(s, c))
