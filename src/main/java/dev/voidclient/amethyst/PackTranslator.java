@@ -265,6 +265,8 @@ final class PackTranslator {
         BEACON,
         /** The enchantment glint over items and armor. */
         GLINT,
+        /** The same glint where the game draws it together with the item or armor, from entity vertices. */
+        GLINT_SHARED,
         /** Glowing eyes over spiders, endermen and phantoms. */
         EYES,
         /** Block entities such as chests, signs and beds, from the game's entity vertices. */
@@ -311,8 +313,13 @@ final class PackTranslator {
         /** Whether the program reads the game's entity vertices. */
         boolean entityVertices() {
             return this == ENTITY || this == ENTITY_TRANSLUCENT || this == WEATHER || this == PARTICLES
-                || this == PARTICLES_TRANSLUCENT || this == CELESTIAL || this == BEACON || this == GLINT || this == EYES
+                || this == PARTICLES_TRANSLUCENT || this == CELESTIAL || this == BEACON || glint() || this == EYES
                 || this == BLOCK || this == SHADOW_ENTITY || this == CLOUDS || this == DAMAGED || this == LINE;
+        }
+
+        /** Whether the program draws the enchantment glint. */
+        boolean glint() {
+            return this == GLINT || this == GLINT_SHARED;
         }
 
         /** Whether the program draws into the shadow map. */
@@ -1697,6 +1704,8 @@ final class PackTranslator {
                 // Per draw: entityId, blockEntityId, currentRenderedItemId and renderStage.
                 layout(std140) uniform AmethystDraw {
                     ivec4 amethystDrawIds;
+                    // x: 1 when the texture matrix is the glint's, which the game draws in the same draw.
+                    ivec4 amethystDrawFlags;
                 };
                 """);
         }
@@ -2041,7 +2050,8 @@ final class PackTranslator {
                 case "atlasSize" -> mode.terrainVertices() ? type + "(amethystTextureSize)" : type + "(1024)";
                 case "alphaTestRef" -> "AMETHYST_ALPHA_REF";
                 case "entityColor" -> {
-                    overlay = mode.entityVertices() && mode.layout() == Mode.Layout.ENTITY && type.equals("vec4");
+                    overlay = mode.entityVertices() && mode.layout() == Mode.Layout.ENTITY && !mode.glint()
+                        && type.equals("vec4");
                     yield overlay ? "amethystEntityColor" : type + "(0)";
                 }
                 case "entityId" -> mode.entityVertices() ? type + "(amethystDrawIds.x)" : type + "(-1)";
@@ -2578,11 +2588,10 @@ final class PackTranslator {
                 out.append("""
                     layout(location = 0) in vec3 Position;
                     layout(location = 1) in vec2 UV0;
-                    #define Color vec4(1.0)
                     #define UV1 ivec2(0, 10)
                     #define UV2 ivec2(240, 240)
                     #define Normal vec3(0.0, 0.0, 1.0)
-                    """);
+                    """).append(mode.glint() ? GLINT_COLOR : "#define Color vec4(1.0)\n");
             } else if (!fragment && mode.entityVertices()) {
                 out.append("""
                     layout(location = 0) in vec3 Position;
@@ -2592,6 +2601,10 @@ final class PackTranslator {
                     layout(location = 4) in ivec2 UV2;
                     layout(location = 5) in vec3 Normal;
                     """);
+                if (mode == Mode.GLINT_SHARED) {
+                    // The glint has neither the color nor the light of what it lies on.
+                    out.append(GLINT_COLOR).append("#define UV1 ivec2(0, 10)\n#define UV2 ivec2(240, 240)\n");
+                }
             }
             if (!fragment && mode.entityVertices()) {
                 out.append("""
@@ -2611,7 +2624,7 @@ final class PackTranslator {
                         return vec4(normalize(cross(side, normal)), 1.0);
                     }
                     vec2 amethystUv0() {
-                        return (amethystTextureMat * vec4(UV0, 0.0, 1.0)).xy;
+                        return amethystDrawFlags.x == 1 ? UV0 : (amethystTextureMat * vec4(UV0, 0.0, 1.0)).xy;
                     }
                     float amethystBlockId() {
                         return -1.0;
@@ -2906,7 +2919,7 @@ final class PackTranslator {
                 out.append("    vec4 amethystExact = amethystExactClip;\n    vec4 amethystExpected = AMETHYST_PACK_PROJECTION"
                     + " * (amethystF_gbufferModelView * vec4(amethystModel, 1.0));\n")
                     // The glint lies on what is already drawn and only passes at its exact depth, so it cannot be shifted.
-                    .append(mode == Mode.GLINT ? PLACE_EXACTLY.replace("#ifdef AMETHYST_DISTANT", "#if 1") : PLACE_EXACTLY);
+                    .append(mode.glint() ? PLACE_EXACTLY.replace("#ifdef AMETHYST_DISTANT", "#if 1") : PLACE_EXACTLY);
                 if (mode == Mode.WATER) out.append(CALM_WATER);
             }
             if (!fragment && mode == Mode.LINE && !Pattern.compile("\\bgl_Vertex(ID|Index)\\b").matcher(body).find()) {
@@ -2948,6 +2961,9 @@ final class PackTranslator {
             return out.append("}\n").toString();
         }
     }
+
+    /** The glint's color, dimmed by the player's Glint Strength setting as in the game. */
+    private static final String GLINT_COLOR = "#define Color vec4(vec3(amethystGlintAlpha), 1.0)\n";
 
     /**
      * Places a vertex the pack put at gl_Position, given amethystExact (the game's clip position of the vertex it

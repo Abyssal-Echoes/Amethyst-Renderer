@@ -1539,6 +1539,8 @@ public final class ShaderPacks {
                     new String[] {"gbuffers_beaconbeam", "gbuffers_textured"}},
                 {EntityDraws.Kind.GLINT, PackTranslator.Mode.GLINT,
                     new String[] {"gbuffers_armor_glint", "gbuffers_textured"}},
+                {EntityDraws.Kind.GLINT_SHARED, PackTranslator.Mode.GLINT_SHARED,
+                    new String[] {"gbuffers_armor_glint", "gbuffers_textured"}},
                 {EntityDraws.Kind.EYES, PackTranslator.Mode.EYES,
                     new String[] {"gbuffers_spidereyes", "gbuffers_textured"}},
                 {EntityDraws.Kind.BLOCK, PackTranslator.Mode.BLOCK,
@@ -2408,7 +2410,7 @@ public final class ShaderPacks {
             try {
                 for (int index = 0; index < draws.size(); index++) {
                     var draw = draws.get(index);
-                    if (draw.kind() != kind || (long) index * 256 + 16 > ids.size()) {
+                    if (draw.kind() != kind || (long) index * 256 + 32 > ids.size()) {
                         continue;
                     }
                     boolean clouds = kind == EntityDraws.Kind.CLOUDS;
@@ -2422,7 +2424,7 @@ public final class ShaderPacks {
                         }
                         continue;
                     }
-                    pass.setUniform("AmethystDraw", ids.slice((long) index * 256, 16));
+                    pass.setUniform("AmethystDraw", ids.slice((long) index * 256, 32));
                     // Clouds have no texture of their own in this version; packs multiply by a white one.
                     albedo = draw.texture() != null ? draw.texture() : whiteView;
                     albedoSampler = draw.sampler() != null ? draw.sampler()
@@ -2476,7 +2478,8 @@ public final class ShaderPacks {
             for (int i = 0; i < draws.size(); i++) {
                 var draw = draws.get(i);
                 data.position(i * 256);
-                data.putInt(draw.entityId()).putInt(draw.blockEntityId()).putInt(draw.itemId()).putInt(draw.stage());
+                data.putInt(draw.entityId()).putInt(draw.blockEntityId()).putInt(draw.itemId()).putInt(draw.stage())
+                    .putInt(draw.shared() ? 1 : 0).putInt(0).putInt(0).putInt(0);
             }
             data.position(0);
             encoder.writeToBuffer(buffer.slice(0, size), data);
@@ -2667,7 +2670,7 @@ public final class ShaderPacks {
                     : mode == PackTranslator.Mode.TERRAIN || distantDepth(mode, translated)
                     // The game skips its own opaque terrain for the pack's (see drawsTerrain and drawsDistant).
                     ? new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true)
-                    : mode == PackTranslator.Mode.GLINT
+                    : mode.glint()
                     // As in the game: with a tolerance it also shone where the armor is see-through, on the wall behind.
                     ? new DepthStencilState(CompareOp.EQUAL, false)
                     : new DepthStencilState(
@@ -2699,6 +2702,7 @@ public final class ShaderPacks {
                     || mode == PackTranslator.Mode.WEATHER || mode == PackTranslator.Mode.LOD_WATER
                     || mode == PackTranslator.Mode.DH_WATER
                 ? Optional.of(BlendFunction.TRANSLUCENT)
+                : mode == PackTranslator.Mode.GLINT_SHARED ? Optional.of(BlendFunction.GLINT)
                 : vanilla != null ? GamePipelines.blending(vanilla) : Optional.<BlendFunction>empty();
             var blends = new ArrayList<Optional<BlendFunction>>();
             var formats = new GpuFormat[targets.length];
@@ -3119,7 +3123,7 @@ public final class ShaderPacks {
                     worldDepth);
             }
             for (var kind : new EntityDraws.Kind[] {EntityDraws.Kind.BEACON, EntityDraws.Kind.EYES,
-                    EntityDraws.Kind.GLINT, EntityDraws.Kind.PARTICLE, EntityDraws.Kind.DAMAGED,
+                    EntityDraws.Kind.GLINT, EntityDraws.Kind.GLINT_SHARED, EntityDraws.Kind.PARTICLE, EntityDraws.Kind.DAMAGED,
                     EntityDraws.Kind.LINES}) {
                 if (kind == EntityDraws.Kind.PARTICLE && EntityDraws.lateParticles) continue;
                 renderEntities(encoder, drawPasses.get(kind), EntityDraws.LEVEL, kind, worldDepth);
@@ -3214,6 +3218,8 @@ public final class ShaderPacks {
                 renderEntities(encoder, hand, EntityDraws.HAND, EntityDraws.Kind.OPAQUE, handZ);
                 renderEntities(encoder, drawPasses.get(EntityDraws.Kind.GLINT), EntityDraws.HAND, EntityDraws.Kind.GLINT,
                     handZ);
+                renderEntities(encoder, drawPasses.get(EntityDraws.Kind.GLINT_SHARED), EntityDraws.HAND,
+                    EntityDraws.Kind.GLINT_SHARED, handZ);
                 var descriptor = RenderPassDescriptor.builder(() -> "Amethyst hand in world depth")
                     .withColorAttachment(main.getColorTextureView(), Optional.empty())
                     .withDepthAttachment(worldZ, OptionalDouble.empty());

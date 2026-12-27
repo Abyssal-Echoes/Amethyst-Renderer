@@ -159,6 +159,7 @@ class PackDumpTest {
                         {"celestial", PackTranslator.Mode.CELESTIAL, new String[] {"gbuffers_skytextured", "gbuffers_textured"}},
                         {"beacon", PackTranslator.Mode.BEACON, new String[] {"gbuffers_beaconbeam", "gbuffers_textured"}},
                         {"glint", PackTranslator.Mode.GLINT, new String[] {"gbuffers_armor_glint", "gbuffers_textured"}},
+                        {"glint_shared", PackTranslator.Mode.GLINT_SHARED, new String[] {"gbuffers_armor_glint", "gbuffers_textured"}},
                         {"eyes", PackTranslator.Mode.EYES, new String[] {"gbuffers_spidereyes", "gbuffers_textured"}},
                         {"block", PackTranslator.Mode.BLOCK, new String[] {"gbuffers_block", "gbuffers_terrain"}},
                         {"clouds", PackTranslator.Mode.CLOUDS, new String[] {"gbuffers_clouds", "gbuffers_textured"}},

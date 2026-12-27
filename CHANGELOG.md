@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.41
+
+- Enchanted items are no longer invisible or see-through with shader packs, in the hand, on the ground and held by mobs.
+  Enchanted armor gets the light of the pack, and the glint follows the Glint Strength setting.
+
 ## 0.1.0-alpha.40
 
 - Colored lights of shader packs work: Photon's flickered from frame to frame, and Complementary showed an error saying

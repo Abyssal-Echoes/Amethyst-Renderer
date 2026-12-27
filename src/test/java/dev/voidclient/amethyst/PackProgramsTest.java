@@ -41,9 +41,13 @@ class PackProgramsTest {
         assertEquals(EntityDraws.Kind.OPAQUE, EntityDraws.kind("pipeline/armor_cutout_no_cull"));
         assertEquals(EntityDraws.Kind.TRANSLUCENT, EntityDraws.kind("pipeline/entity_translucent"));
         assertEquals(EntityDraws.Kind.TRANSLUCENT, EntityDraws.kind("pipeline/item_translucent"));
-        // Glint, shadows and dissolving keep the game's look; so does everything that is not an entity.
+        // Enchanted armor and tridents, which the game draws together with their glint.
+        assertEquals(EntityDraws.Kind.OPAQUE, EntityDraws.kind("pipeline/armor_cutout_no_cull_glint"));
+        assertEquals(EntityDraws.Kind.OPAQUE, EntityDraws.kind("pipeline/entity_solid_glint"));
+        assertEquals(EntityDraws.Kind.OPAQUE, EntityDraws.kind("pipeline/item_cutout_glint"));
+        // See-through glint, shadows and dissolving keep the game's look; so does everything that is not an entity.
         assertNull(EntityDraws.kind("pipeline/entity_shadow"));
-        assertNull(EntityDraws.kind("pipeline/armor_cutout_no_cull_glint"));
+        assertNull(EntityDraws.kind("pipeline/item_translucent_glint"));
         assertNull(EntityDraws.kind("pipeline/entity_cutout_dissolve"));
         assertNull(EntityDraws.kind("pipeline/solid_terrain"));
         assertNull(EntityDraws.kind("pipeline/text"));

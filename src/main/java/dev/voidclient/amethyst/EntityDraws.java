@@ -35,7 +35,7 @@ import net.minecraft.world.level.block.Block;
 public final class EntityDraws {
     enum Kind {
         OPAQUE, TRANSLUCENT, WEATHER, PARTICLE, PARTICLE_TRANSLUCENT, CELESTIAL, BEACON, BEACON_TRANSLUCENT, GLINT,
-        EYES, BLOCK, CLOUDS, DAMAGED, LINES
+        GLINT_SHARED, EYES, BLOCK, CLOUDS, DAMAGED, LINES
     }
 
     /** Iris's render stage numbers, which packs compare {@code renderStage} with. */
@@ -54,11 +54,19 @@ public final class EntityDraws {
 
     /**
      * One draw. {@code entityId}, {@code blockEntityId} and {@code itemId} are the pack's numbers, or -1;
-     * {@code stage} is the render stage.
+     * {@code stage} is the render stage. With {@code shared} the game draws the enchantment glint in the same draw, so
+     * the texture matrix moves the glint and not the draw's own texture.
      */
     record Draw(Kind kind, GpuBufferSlice transforms, GpuBufferSlice projection, GpuTextureView texture,
             GpuSampler sampler, GpuBuffer vertices, GpuBuffer indices, IndexType indexType, int indexCount,
-            int firstIndex, int baseVertex, int entityId, int blockEntityId, int itemId, int stage) {}
+            int firstIndex, int baseVertex, int entityId, int blockEntityId, int itemId, int stage, boolean shared) {
+        Draw(Kind kind, GpuBufferSlice transforms, GpuBufferSlice projection, GpuTextureView texture,
+                GpuSampler sampler, GpuBuffer vertices, GpuBuffer indices, IndexType indexType, int indexCount,
+                int firstIndex, int baseVertex, int entityId, int blockEntityId, int itemId, int stage) {
+            this(kind, transforms, projection, texture, sampler, vertices, indices, indexType, indexCount, firstIndex,
+                baseVertex, entityId, blockEntityId, itemId, stage, false);
+        }
+    }
 
     static final List<Draw> LEVEL = new ArrayList<>();
     static final List<Draw> HAND = new ArrayList<>();
@@ -262,10 +270,16 @@ public final class EntityDraws {
         }
         GpuTextureView texture = null;
         GpuSampler sampler = null;
+        // Since 26.3 the game draws enchanted items and armor together with their glint.
+        GpuTextureView glint = null;
+        GpuSampler glintSampler = null;
         for (var bound : type.textures()) {
             if (bound.name().equals("Sampler0")) {
                 texture = bound.textureView();
                 sampler = bound.sampler();
+            } else if (bound.name().equals("GlintSampler")) {
+                glint = bound.textureView();
+                glintSampler = bound.sampler();
             }
         }
         if (texture == null) {
@@ -288,7 +302,12 @@ public final class EntityDraws {
             : STAGE_ENTITIES;
         list.add(new Draw(kind, type.dynamicTransforms(), RenderSystem.getProjectionMatrixBuffer(), texture, sampler,
             info.vertexBuffer(), info.indexBuffer(), info.indexType(), info.indexCount(), info.firstIndex(),
-            info.baseVertex(), blockEntity ? -1 : ids[0], blockEntity ? ids[1] : -1, -1, stage));
+            info.baseVertex(), blockEntity ? -1 : ids[0], blockEntity ? ids[1] : -1, -1, stage, glint != null));
+        if (glint != null) {
+            list.add(new Draw(Kind.GLINT_SHARED, type.dynamicTransforms(), RenderSystem.getProjectionMatrixBuffer(),
+                glint, glintSampler, info.vertexBuffer(), info.indexBuffer(), info.indexType(), info.indexCount(),
+                info.firstIndex(), info.baseVertex(), -1, -1, -1, stage));
+        }
         return list == LEVEL && replaced.contains(kind)
             && (kind == Kind.TRANSLUCENT || kind == Kind.BEACON_TRANSLUCENT);
     }
@@ -362,6 +381,11 @@ public final class EntityDraws {
         }
         if (name.equals("beacon_beam_translucent")) {
             return Kind.BEACON_TRANSLUCENT;
+        }
+        // 26.4 gives enchanted items a name of their own and puts "entity_" in front of armor.
+        if (name.equals("armor_cutout_no_cull_glint") || name.equals("entity_armor_cutout_no_cull_glint")
+                || name.equals("entity_solid_glint") || name.equals("item_cutout_glint")) {
+            return Kind.OPAQUE;
         }
         if (name.contains("glint") || name.equals("entity_shadow") || name.contains("dissolve")) {
             return null;
