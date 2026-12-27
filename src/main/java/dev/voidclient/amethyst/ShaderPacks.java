@@ -1009,6 +1009,13 @@ public final class ShaderPacks {
         boolean needsFocus;
         float focusHalfLife = 1.0F;
         Pass focusPass;
+        /** Moves the pack's smooth() values once a frame, and where they are kept. */
+        Pass smoothPass;
+        int smoothCount;
+        final GpuTexture[] smoothTextures = new GpuTexture[2];
+        final GpuTextureView[] smoothViews = new GpuTextureView[2];
+        int smoothIndex;
+        boolean smoothValid;
         final GpuTexture[] focusTextures = new GpuTexture[2];
         final GpuTextureView[] focusViews = new GpuTextureView[2];
         int focusIndex;
@@ -1636,6 +1643,11 @@ public final class ShaderPacks {
             }
             if (weather != null) {
                 kinds.add(EntityDraws.Kind.WEATHER);
+            }
+            smoothCount = PackTranslator.smoothed(customs);
+            if (smoothCount > 0) {
+                smoothPass = compile("amethyst_smooth_values", PackTranslator.smoothing(defines, customs), GpuFormat.R32_FLOAT,
+                    null);
             }
             if (needsFocus) {
                 String rate = Float.toString(10.0F / Math.max(0.0001F, focusHalfLife));
@@ -2951,6 +2963,14 @@ public final class ShaderPacks {
                     focusViews[i] = device.createTextureView(focusTextures[i]);
                 }
             }
+            if (smoothPass != null) {
+                for (int i = 0; i < smoothTextures.length; i++) {
+                    // One texel stands for no history yet.
+                    smoothTextures[i] = device.createTexture(() -> "Amethyst smooth values", usage, GpuFormat.R32_FLOAT,
+                        Math.max(2, smoothCount), 1, 1, 1);
+                    smoothViews[i] = device.createTextureView(smoothTextures[i]);
+                }
+            }
             depth = device.createTexture(() -> "Amethyst pack depth", usage, GpuFormat.R32_FLOAT, width, height, 1, 1);
             depthView = device.createTextureView(depth);
             depth1 = device.createTexture(() -> "Amethyst pack depth without translucents", usage, GpuFormat.R32_FLOAT,
@@ -3038,6 +3058,11 @@ public final class ShaderPacks {
                 }
             }
             fresh = false;
+            if (smoothPass != null) {
+                run(encoder, smoothPass, null, null, smoothViews[1 - smoothIndex]);
+                smoothIndex = 1 - smoothIndex;
+                smoothValid = true;
+            }
             if (storage != null) {
                 // Iris's order: images cleared, setup once, begin, the shadow map, shadowcomp, prepare.
                 storage.activate();
@@ -3421,6 +3446,9 @@ public final class ShaderPacks {
                 if (sampler.equals(PackTranslator.FOCUS_SAMPLER) || sampler.equals("amethystPreviousFocus")) {
                     view = focusValid ? focusViews[focusIndex] : whiteView;
                     filter = nearest;
+                } else if (sampler.equals(PackTranslator.SMOOTH_SAMPLER) || sampler.equals("amethystPreviousSmooth")) {
+                    view = smoothValid ? smoothViews[smoothIndex] : whiteView;
+                    filter = nearest;
                 } else if (own != null) {
                     view = own.view();
                     filter = own.sampler();
@@ -3517,6 +3545,13 @@ public final class ShaderPacks {
                 focusTextures[i] = null;
                 focusViews[i] = null;
             }
+            for (int i = 0; i < smoothTextures.length; i++) {
+                closeTexture(smoothTextures[i], smoothViews[i]);
+                smoothTextures[i] = null;
+                smoothViews[i] = null;
+            }
+            smoothIndex = 0;
+            smoothValid = false;
             focusIndex = 0;
             focusValid = false;
             for (int i = 0; i < colors.length; i++) {

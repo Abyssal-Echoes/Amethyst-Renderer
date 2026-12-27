@@ -119,7 +119,9 @@ final class PackTranslator {
         new String[] {"float", "thunderStrength"}, new String[] {"bool", "hasCeiling"},
         new String[] {"bool", "hasSkylight"},
         new String[] {"vec3", "endFlashPosition"}, new String[] {"float", "endFlashIntensity"},
-        new String[] {"float", "previousEndFlashIntensity"});
+        new String[] {"float", "previousEndFlashIntensity"}, new String[] {"int", "biome"},
+        new String[] {"int", "biome_category"}, new String[] {"int", "biome_precipitation"},
+        new String[] {"float", "temperature"}, new String[] {"float", "rainfall"});
     static final String BLOCK = "AmethystFrame";
     private static final Pattern RESERVED = Pattern.compile(
         "\\b(input|output|active|filter|common|partition|resource|sizeof|cast|namespace|using)\\b");
@@ -1161,6 +1163,7 @@ final class PackTranslator {
             // Iris's stage numbers: solid terrain 8, translucent terrain 17.
             defines = defines + "#define AMETHYST_RENDER_STAGE " + (mode == Mode.WATER ? 17 : 8) + "\n";
         }
+        customs = needed(customs, samplers, vertexStage, geometryStage, fragmentStage);
         focusSampler(samplers, customs, vertexStage, geometryStage, fragmentStage);
         String header = header(defines, samplers, aliases, mode, customs, glsl);
         var bound = gameSamplers(samplers);
@@ -1215,6 +1218,7 @@ final class PackTranslator {
         structMembers(stage.source, members);
         stage.structs = Map.of();
         int glsl = Math.clamp(version, 450, 460);
+        customs = needed(customs, samplers, stage);
         focusSampler(samplers, customs, stage);
         String header = header(defines, samplers, aliases, Mode.COMPUTE, customs, glsl);
         var bound = gameSamplers(samplers);
@@ -1737,6 +1741,10 @@ final class PackTranslator {
             out.append("#define amethystF_centerDepthSmooth (texelFetch(").append(FOCUS_SAMPLER)
                 .append(", ivec2(0), 0).r)\n");
         }
+        if (samplers.containsKey(SMOOTH_SAMPLER)) {
+            out.append("float amethystSmoothed(int at) { return texelFetch(").append(SMOOTH_SAMPLER)
+                .append(", ivec2(at, 0), 0).r; }\n");
+        }
         // Only names a program declares itself are renamed, since words like "shadow" are common variable names.
         for (var alias : aliases) {
             out.append("#define ").append(alias).append(' ').append(ALIASES.get(alias)).append('\n');
@@ -1795,6 +1803,60 @@ final class PackTranslator {
         }
         return out.toString();
     }
+
+    /** One texel for each smooth() of the pack's custom uniforms, from the frame before the one drawn. */
+    static final String SMOOTH_SAMPLER = "amethystSmoothHistory";
+    static final String SMOOTH_TARGET = "amethystSmoothTarget";
+    static final int MAX_SMOOTHED = 64;
+
+    /** How many smooth() values a pack has. */
+    static int smoothed(List<Custom> customs) {
+        return (int) customs.stream().filter(value -> value.name().startsWith(SMOOTH_TARGET)).count();
+    }
+
+    /** Moves each value toward its target; a new history, one texel wide, starts at the target, as in Iris. */
+    static Program smoothing(String defines, List<Custom> customs) {
+        var source = new StringBuilder("uniform float frameTime;\nuniform sampler2D amethystPreviousSmooth;\nvoid main() {\n"
+            + "    int at = int(gl_FragCoord.x);\n    vec3 target = vec3(0.0);\n");
+        for (int i = 0; i < smoothed(customs); i++) {
+            source.append("    if (at == ").append(i).append(") target = amethystC_").append(SMOOTH_TARGET).append(i).append(";\n");
+        }
+        source.append("""
+                float last = texelFetch(amethystPreviousSmooth, ivec2(at, 0), 0).r, half = 0.1 * (target.x > last ? target.y : target.z);
+                bool fresh = textureSize(amethystPreviousSmooth, 0).x == 1 || half <= 0.0 || isnan(last) || isinf(last);
+                gl_FragData[0] = vec4(fresh ? target.x : mix(target.x, last, exp2(-max(frameTime, 0.0) / half)), 0.0, 0.0, 1.0);
+            }
+            """.replace("half", "amethystHalf"));
+        return translate(null, source.toString(), defines, Mode.FULLSCREEN, customs, 330);
+    }
+
+    /**
+     * The custom values a program needs: those its source names, and what these are made of. Only programs that need a
+     * smoothed one then read the texture of those.
+     */
+    private static List<Custom> needed(List<Custom> customs, Map<String, String> samplers, Stage... stages) {
+        var wanted = new HashSet<String>();
+        for (var stage : stages) {
+            if (stage == null) continue;
+            if (stage.source.contains("##")) customs.forEach(value -> wanted.add(value.name()));
+            var words = WORD.matcher(stage.source);
+            while (words.find()) wanted.add(words.group().startsWith("amethystC_") ? words.group().substring(10) : words.group());
+        }
+        var kept = new ArrayList<Custom>();
+        for (int i = customs.size() - 1; i >= 0; i--) {
+            var value = customs.get(i);
+            if (!wanted.contains(value.name())) continue;
+            kept.addFirst(value);
+            var words = WORD.matcher(value.expression());
+            while (words.find()) if (words.group().startsWith("amethystC_")) wanted.add(words.group().substring(10));
+        }
+        if (kept.stream().anyMatch(value -> value.expression().contains("amethystSmoothed("))) {
+            samplers.put(SMOOTH_SAMPLER, "sampler2D");
+        }
+        return kept;
+    }
+
+    private static final Pattern WORD = Pattern.compile("[A-Za-z_]\\w*");
 
     // The UBO member remains for binary compatibility; only programs that actually read it
     // bind the scalar R32 focus history. Unused shared-include declarations need no descriptor.
@@ -1981,7 +2043,6 @@ final class PackTranslator {
                     : mode.terrainVertices() ? type + "(AMETHYST_RENDER_STAGE)"
                     : type + "(" + (mode == Mode.SKY ? 1 : terrain ? 8 : 0) + ")";
                 case "playerMood", "constantMood" -> type + "(0)";
-                case "biome_precipitation" -> type + "(1)";
                 case "eyeBrightnessFloat" -> "vec2(amethystF_eyeBrightness)";
                 default -> null;
             };
@@ -3020,6 +3081,7 @@ final class PackTranslator {
         if (properties == null) {
             return result;
         }
+        var smoothed = new ArrayList<Custom>();
         var types = new HashMap<String, String>();
         for (var uniform : UNIFORMS) {
             types.put(uniform[1], uniform[0]);
@@ -3039,8 +3101,10 @@ final class PackTranslator {
                 failed.add(name);
                 continue;
             }
+            int before = smoothed.size();
             try {
-                String expression = new Expression(match.group(4), types).parse();
+                String expression = new Expression(match.group(4), types, smoothed).parse();
+                result.addAll(smoothed.subList(before, smoothed.size()));
                 String typed = switch (type) {
                     case "bool" -> "(" + expression + ") != 0.0";
                     case "float" -> "float(" + expression + ")";
@@ -3052,6 +3116,7 @@ final class PackTranslator {
                 types.put(name, type);
             } catch (RuntimeException exception) {
                 failed.add(name);
+                smoothed.subList(before, smoothed.size()).clear();
             }
         }
         return result;
@@ -3061,6 +3126,7 @@ final class PackTranslator {
     private static final class Expression {
         private final String text;
         private final Map<String, String> types;
+        private final List<Custom> smoothed;
         private int at;
 
         private static final Set<String> frame = new HashSet<>();
@@ -3071,7 +3137,8 @@ final class PackTranslator {
             }
         }
 
-        Expression(String text, Map<String, String> types) {
+        Expression(String text, Map<String, String> types, List<Custom> smoothed) {
+            this.smoothed = smoothed;
             text = text.trim();
             this.text = text.endsWith(";") ? text.substring(0, text.length() - 1) : text;
             this.types = types;
@@ -3234,7 +3301,7 @@ final class PackTranslator {
                     }
                     yield result;
                 }
-                case "smooth" -> args.size() >= 4 || args.size() == 2 ? args.get(1) : args.getFirst();
+                case "smooth" -> smooth(args);
                 case "in" -> {
                     var out = new StringBuilder("float(false");
                     for (int i = 1; i < args.size(); i++) {
@@ -3268,6 +3335,20 @@ final class PackTranslator {
             };
         }
 
+        /**
+         * {@code smooth([id,] value[, up[, down]])}: follows the value, half of the way in a tenth of these seconds. The
+         * value and both times become values of their own, which {@link #SMOOTH_FRAGMENT} reads once a frame.
+         */
+        private String smooth(List<String> args) {
+            var rest = new ArrayList<>(args);
+            if (rest.size() == 4 || rest.size() == 2 && text.matches("(?s).*\\bsmooth\\s*\\(\\s*\\d+\\s*,.*")) rest.removeFirst();
+            String up = rest.size() > 1 ? rest.get(1) : "1.0", down = rest.size() > 2 ? rest.get(2) : up;
+            if (smoothed.size() == MAX_SMOOTHED) return rest.getFirst();
+            smoothed.add(new Custom("vec3", SMOOTH_TARGET + smoothed.size(), "vec3(" + rest.getFirst() + ", " + up + ", "
+                + down + ")"));
+            return "amethystSmoothed(" + (smoothed.size() - 1) + ")";
+        }
+
         private String variable(String name) {
             switch (name) {
                 case "pi", "PI" -> {
@@ -3287,9 +3368,9 @@ final class PackTranslator {
                 return "vec4(0.0)";
             }
             if (type == null) {
-                // Biome ids and other values Amethyst does not track yet. Biome constants never match.
-                return name.startsWith("BIOME_") || name.startsWith("CAT_") || name.startsWith("PPT_") ? "-1000.0"
-                    : name.equals("biome_precipitation") ? "1.0" : "0.0";
+                // Constants for biomes, or values Amethyst does not track yet.
+                var constant = PackBiome.constant(name);
+                return constant == null ? "0.0" : constant + ".0";
             }
             String reference = frame.contains(name) ? "amethystF_" + name : "amethystC_" + name;
             return switch (type) {

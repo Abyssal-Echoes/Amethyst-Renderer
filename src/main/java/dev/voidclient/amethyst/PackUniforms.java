@@ -280,6 +280,9 @@ final class PackUniforms {
             new Matrix4f(view).transformDirection(flashWorld, flashView);
         }
         out.putFloat(flashView.x).putFloat(flashView.y).putFloat(flashView.z).putFloat(flash).putFloat(previousEndFlash);
+        var biome = level == null || player == null ? PackBiome.NONE : PackBiome.at(level, player.blockPosition());
+        out.putInt(biome.id()).putInt(biome.category()).putInt(biome.precipitation()).putFloat(biome.temperature())
+            .putFloat(biome.rainfall());
         previousEndFlash = flash;
         previousCameraExact[0] = camera.pos.x;
         previousCameraExact[1] = camera.pos.y;

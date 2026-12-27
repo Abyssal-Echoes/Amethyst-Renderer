@@ -301,4 +301,22 @@ class PackTranslatorTest {
             }
         }
     }
+
+    @Test
+    void smoothedAndBiomeValuesAreKnown() {
+        var failed = new java.util.ArrayList<String>();
+        var customs = PackTranslator.customUniforms("uniform.float.snowy = smooth(if(biome_category == CAT_ICY, 1.0, 0.0), 30, 10)\n"
+            + "uniform.float.other = smooth(2, temperature, 5, 5) + if(biome == BIOME_PLAINS, 1, 0)\nuniform.float.unused = frameTime\n", failed);
+        assertTrue(failed.isEmpty());
+        assertEquals(2, PackTranslator.smoothed(customs));
+        var program = PackTranslator.translate(null, "uniform float snowy;\nvoid main() { gl_FragData[0] = vec4(snowy); }", "",
+            PackTranslator.Mode.FULLSCREEN, customs, 330);
+        assertTrue(program.samplers().contains(PackTranslator.SMOOTH_SAMPLER));
+        assertTrue(program.fragment().contains("amethystC_snowy = float(amethystSmoothed(0))"));
+        assertFalse(program.fragment().contains("amethystC_unused"));
+        var smoothing = PackTranslator.smoothing("", customs).fragment();
+        assertTrue(smoothing.contains("(amethystF_biome_category)) == (7.0)"));
+        assertTrue(smoothing.contains(", 30.0, 10.0);"));
+        assertTrue(customs.stream().anyMatch(value -> value.expression().contains(PackBiome.number("plains") + ".0")));
+    }
 }
