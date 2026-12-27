@@ -165,3 +165,11 @@ remove main/java/dev/voidclient/amethyst/mixin/SectionCompilerMixin.java
 file main/resources/amethyst.mixins.json
 -    "ModelBlockRendererMixin",
 -    "SectionCompilerMixin",
+
+file main/java/dev/voidclient/amethyst/ServerCommand.java
+-import net.minecraft.commands.Commands;
++import net.minecraft.commands.CommandPermissionLevels;
++import net.minecraft.commands.Commands;
+
+-        dispatcher.register(literal("amethyst").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
++        dispatcher.register(literal("amethyst").requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))

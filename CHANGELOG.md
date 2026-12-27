@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Server operators can make land in advance: `/amethyst pregen start`, `stop`, `continue` and `status`, with the server
+  jar. It goes on after a restart, and players get the distant terrain of all of it.
+
 ## 0.1.0-alpha.39
 
 - Distant terrain no longer ends at 2,048 chunks with a shader pack: the pack draws the shape of the land past that too.

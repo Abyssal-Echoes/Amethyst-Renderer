@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -111,6 +112,10 @@ public final class ServerTerrain {
     /** Bytes that may be sent to all players now. */
     private double shared;
     private int turn;
+    private ServerGeneration generation;
+    /** Reads what the generation made, so it is ready before a player asks. */
+    private Search generated;
+    private boolean lastSearch;
 
     private static ExecutorService workers(String name, int count) {
         return Executors.newFixedThreadPool(count, runnable -> Thread.ofPlatform().name(name).daemon(true)
@@ -120,6 +125,24 @@ public final class ServerTerrain {
     private ServerTerrain(MinecraftServer server) {
         this.server = server;
         this.config = Config.load(FabricLoader.getInstance().getConfigDir().resolve("amethyst-server.json"));
+        if (server.isDedicatedServer()) generation = ServerGeneration.load(server, generationFile(server));
+        if (generation != null) LOG.info(generation.describe());
+    }
+
+    private static Path generationFile(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve("amethyst-terrain").resolve("pregeneration.json");
+    }
+
+    /** The terrain of a running server, or null once it has stopped. */
+    static ServerTerrain of(MinecraftServer server) {
+        synchronized (ServerTerrain.class) {
+            if (server.isStopped()) return null;
+            if (active == null || active.server != server) {
+                if (active != null) active.close();
+                active = new ServerTerrain(server);
+            }
+            return active;
+        }
     }
 
     /** Takes a client's message, on any thread. */
@@ -128,15 +151,8 @@ public final class ServerTerrain {
         if (!server.isDedicatedServer() && server.isSingleplayerOwner(player.nameAndId())) {
             return;
         }
-        ServerTerrain terrain;
-        synchronized (ServerTerrain.class) {
-            if (server.isStopped()) return;
-            if (active == null || active.server != server) {
-                if (active != null) active.close();
-                active = new ServerTerrain(server);
-            }
-            terrain = active;
-        }
+        var terrain = of(server);
+        if (terrain == null) return;
         if (terrain.waiting.incrementAndGet() > MAX_INBOX) {
             terrain.waiting.decrementAndGet();
             return;
@@ -147,7 +163,19 @@ public final class ServerTerrain {
     /** Called every server tick. */
     public static void tick(MinecraftServer server) {
         var terrain = active;
-        if (terrain != null && terrain.server == server) terrain.tick();
+        if (terrain != null && terrain.server == server) {
+            terrain.tick();
+        } else if (server.isDedicatedServer() && server.getTickCount() <= 1
+                && Files.isRegularFile(generationFile(server))) {
+            of(server);
+        }
+    }
+
+    /** Whether the server must not pause for want of players. Chunks are only saved while it runs. */
+    public static boolean generating(MinecraftServer server) {
+        var terrain = active;
+        return terrain != null && terrain.server == server && terrain.generation != null
+            && terrain.generation.started();
     }
 
     public static void stop(MinecraftServer server) {
@@ -161,6 +189,7 @@ public final class ServerTerrain {
 
     private void close() {
         closed = true;
+        if (generation != null) generation.close(true);
         areas.values().forEach(Area::close);
         try {
             // The game exits soon after; a write cut off now would leave the coarse views out of date.
@@ -172,6 +201,66 @@ public final class ServerTerrain {
         viewers.clear();
         readers.shutdownNow();
         packers.shutdownNow();
+    }
+
+    ServerGeneration generation() {
+        return generation;
+    }
+
+    /** Starts making chunks around a point, in place of a stopped job. A radius of 0 means the one that is sent. */
+    ServerGeneration generate(ServerLevel level, int x, int z, int radius) {
+        if (generation != null) generation.close(false);
+        var state = new ServerGeneration.State();
+        state.dimension = level.dimension().identifier().toString();
+        state.x = x;
+        state.z = z;
+        state.radius = radius == 0 ? config.radiusChunks : radius;
+        generation = new ServerGeneration(level, state, generationFile(server));
+        generation.save();
+        generated = null;
+        lastSearch = false;
+        return generation;
+    }
+
+    /** What an operator may not expect about a job, or null. */
+    String note(ServerGeneration job) {
+        if (!offered(job.state.dimension)) {
+            return "Players are not sent distant terrain here, see config/amethyst-server.json";
+        }
+        return job.state.radius <= config.radiusChunks ? null : "Players are sent distant terrain up to "
+            + config.radiusChunks + " chunks away, see radiusChunks in config/amethyst-server.json";
+    }
+
+    String describeGeneration() {
+        if (!generation.settled()) return generation.describe();
+        return "Pre-generation is done; reading " + (generated == null ? 0 : generated.imports.size())
+            + " chunks for distant terrain";
+    }
+
+    private void tickGeneration(boolean busy) {
+        var job = generation;
+        job.tick();
+        if (!job.started()) return;
+        if (offered(job.state.dimension)) {
+            if (generated == null) generated = new Search(areas.computeIfAbsent(job.level, Area::new));
+            if (job.settled() && !lastSearch) {
+                lastSearch = true;
+                generated.again = true;
+            }
+            generated.find(job.state.x, job.state.z, job.state.radius);
+            if (!busy) generated.area.read(generated.imports);
+            if (!generated.done()) return;
+        }
+        if (!job.settled()) return;
+        job.close(false);
+        generation = null;
+        generated = null;
+        ServerCommand.announce(server, String.format(Locale.ROOT, "Pre-generation in %s is done: %,d chunks",
+            job.state.dimension, job.total) + (job.failed() == 0 ? "" : ", " + job.failed() + " could not be made"));
+    }
+
+    private boolean offered(String dimension) {
+        return config.enabled && (config.dimensions.isEmpty() || config.dimensions.contains(dimension));
     }
 
     private void tick() {
@@ -190,6 +279,7 @@ public final class ServerTerrain {
             return player == null || player.level() != entry.getValue().area.level;
         });
         boolean busy = server.getAverageTickTimeNanos() > BUSY_TICK_NANOS;
+        if (generation != null) tickGeneration(busy);
         double rate = config.totalKilobytesPerSecond * 1024.0;
         shared = Math.min(rate, shared + rate / 20.0);
         // Another player goes first each tick, so one cannot use up what all share.
@@ -210,8 +300,7 @@ public final class ServerTerrain {
                 var dimension = level.dimension().identifier().toString();
                 byte status = protocol != TerrainWire.PROTOCOL ? TerrainWire.OTHER_VERSION
                     : theirs != blocks ? TerrainWire.OTHER_BLOCKS
-                    : !config.enabled || !config.dimensions.isEmpty() && !config.dimensions.contains(dimension)
-                        ? TerrainWire.NOT_HERE : TerrainWire.OFFERED;
+                    : offered(dimension) ? TerrainWire.OFFERED : TerrainWire.NOT_HERE;
                 int session = ++sessions;
                 send(player, TerrainWire.offer(new TerrainWire.Offer(TerrainWire.PROTOCOL, status, session,
                     config.radiusChunks, level.getMinY(), level.getHeight(), dimension)));
@@ -255,30 +344,18 @@ public final class ServerTerrain {
         final AtomicInteger preparing = new AtomicInteger();
         private double allowance;
         private int biomesSent;
-        private ArrayDeque<Saved> imports = new ArrayDeque<>();
-        private CompletableFuture<ArrayDeque<Saved>> scan;
-        private long scanned;
-        private boolean announce;
-        private int scanX;
-        private int scanZ;
+        private final Search search;
 
         /** Goes on with the search of an earlier greeting, so greeting again and again costs nothing. */
         Viewer(Area area, int session, Viewer earlier) {
             this.area = area;
             this.session = session;
-            if (earlier != null) {
-                imports = earlier.imports;
-                scan = earlier.scan;
-                scanned = earlier.scanned;
-                announce = earlier.announce;
-                scanX = earlier.scanX;
-                scanZ = earlier.scanZ;
-            }
+            search = earlier != null ? earlier.search : new Search(area);
         }
 
         void tick(ServerPlayer player, boolean busy) {
-            findSaved(player);
-            if (!busy) area.read(imports);
+            search.find(player.chunkPosition().x(), player.chunkPosition().z(), config.radiusChunks);
+            if (!busy) area.read(search.imports);
             double rate = config.kilobytesPerSecond * 1024.0;
             allowance = Math.min(rate, allowance + rate / 20.0);
             while (allowance > 0.0 && shared > 0.0) {
@@ -295,12 +372,8 @@ public final class ServerTerrain {
                 allowance -= message.length + 32;
                 shared -= message.length + 32;
             }
-            if (announce && imports.isEmpty()) {
-                announce = false;
-                LOG.info("Read all saved chunks for distant terrain within {} chunks", config.radiusChunks);
-            }
             if (!area.store.opened()) return;
-            boolean unfinished = !imports.isEmpty() || scanned == 0 || area.reading.get() > 0 || area.store.pending() > 0;
+            boolean unfinished = !search.done();
             while (preparing.get() < MAX_PREPARING && !wants.isEmpty()) {
                 var want = wants.poll();
                 preparing.incrementAndGet();
@@ -326,9 +399,32 @@ public final class ServerTerrain {
             return TerrainWire.tile(new TerrainWire.Tile(session, want.level(), want.x(), want.z(), hash, kind,
                 unfinished, data));
         }
+    }
+
+    /** Finds the saved chunks around a point that were not read yet. */
+    private final class Search {
+        final Area area;
+        ArrayDeque<Saved> imports = new ArrayDeque<>();
+        /** Set to look once more, whatever a search under way finds. */
+        boolean again;
+        private CompletableFuture<ArrayDeque<Saved>> scan;
+        private long scanned;
+        private boolean announce;
+        private int scanX;
+        private int scanZ;
+
+        Search(Area area) {
+            this.area = area;
+        }
+
+        /** Whether all it found was read. */
+        boolean done() {
+            return !area.store.accepting() || !again && scan == null && scanned != 0 && imports.isEmpty()
+                && area.reading.get() == 0 && area.store.pending() == 0;
+        }
 
         /** Looks through the region files for chunks saved since they were last read, now and then. */
-        private void findSaved(ServerPlayer player) {
+        void find(int x, int z, int radius) {
             if (scan != null && scan.isDone()) {
                 imports = scan.join();
                 scan = null;
@@ -338,14 +434,17 @@ public final class ServerTerrain {
                 announce = imports.size() > 1000;
                 scanned = System.nanoTime();
             }
-            int x = player.chunkPosition().x();
-            int z = player.chunkPosition().z();
+            if (announce && imports.isEmpty()) {
+                announce = false;
+                LOG.info("Read all saved chunks for distant terrain within {} chunks", radius);
+            }
             boolean moved = Math.max(Math.abs(x - scanX), Math.abs(z - scanZ)) >= RESCAN_DISTANCE;
-            if (scan == null && area.store.opened() && (scanned == 0 || moved
+            if (scan == null && area.store.opened() && (again || scanned == 0 || moved
                     || imports.isEmpty() && System.nanoTime() - scanned > RESCAN_NANOS)) {
+                again = false;
                 scanX = x;
                 scanZ = z;
-                scan = CompletableFuture.supplyAsync(() -> area.findSaved(x, z, config.radiusChunks), readers)
+                scan = CompletableFuture.supplyAsync(() -> area.findSaved(x, z, radius), readers)
                     .exceptionally(error -> new ArrayDeque<>());
             }
         }

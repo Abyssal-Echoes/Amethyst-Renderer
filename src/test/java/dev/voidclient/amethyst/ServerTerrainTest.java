@@ -229,4 +229,30 @@ class ServerTerrainTest {
         Files.writeString(file, "not json");
         assertEquals(256, ServerTerrain.Config.load(file).radiusChunks);
     }
+
+    @Test
+    void generationVisitsEveryChunkOnceNearSquaresFirst() {
+        for (int radius : new int[] {1, 31, 32, 33, 70}) {
+            for (int center : new int[] {0, 31}) {
+                var seen = new HashSet<Long>();
+                int last = 0;
+                long inside = 0;
+                for (long n = 0; n < ServerGeneration.end(radius); n++) {
+                    var place = ServerGeneration.place(n);
+                    int ring = Math.max(Math.abs(place.x() >> 5), Math.abs(place.z() >> 5));
+                    assertTrue(ring == last || ring == last + 1, "place " + n + " is in ring " + ring + " after " + last);
+                    assertTrue(seen.add((long) place.x() << 32 | place.z() & 0xffffffffL), "place " + n + " came twice");
+                    int dx = place.x() - center;
+                    int dz = place.z() - center;
+                    if (dx * dx + dz * dz <= radius * radius) inside++;
+                    last = ring;
+                }
+                assertEquals(ServerGeneration.count(radius), inside, "radius " + radius);
+            }
+        }
+        // The far corner of the largest job, where rounding would show first.
+        var corner = ServerGeneration.place(ServerGeneration.end(ServerGeneration.MAX_RADIUS) - 1024);
+        assertEquals(-64, corner.x() >> 5);
+        assertEquals(-63, corner.z() >> 5);
+    }
 }
