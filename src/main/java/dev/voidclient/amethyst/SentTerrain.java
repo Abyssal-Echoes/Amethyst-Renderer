@@ -101,7 +101,7 @@ final class SentTerrain {
     private void plan(double x, double z, int near, double reach, long now) {
         record Ranked(VoxelLod.Key key, double rank) {}
         var found = new ArrayList<Ranked>();
-        wanted(x, z, reach, key -> {
+        wanted(x, z, reach, GraphicsProfiles.surfaceDetail(), key -> {
             if (outstanding.containsKey(key)) return;
             double distance = distance(key, x, z);
             // The coarsest level first and farther: it is small and closes every gap.
@@ -134,25 +134,26 @@ final class SentTerrain {
      * Lists the tiles that {@link VoxelLod} draws from here: each area at the level its distance calls for, and
      * everything at the coarsest level. The levels between are built from the finer ones.
      */
-    static void wanted(double x, double z, double reach, Consumer<VoxelLod.Key> out) {
+    static void wanted(double x, double z, double reach, int detail, Consumer<VoxelLod.Key> out) {
         int top = VoxelData.LEVELS - 1;
         int size = VoxelData.UNIT << top;
         for (int unitZ = (int) Math.floor((z - reach) / size); unitZ <= (int) Math.floor((z + reach) / size); unitZ++) {
             for (int unitX = (int) Math.floor((x - reach) / size); unitX <= (int) Math.floor((x + reach) / size); unitX++) {
                 var root = new VoxelLod.Key(top, unitX, unitZ);
                 addTiles(root, x, z, reach, out);
-                split(root, x, z, reach, out);
+                split(root, x, z, reach, detail, out);
             }
         }
     }
 
-    private static void split(VoxelLod.Key unit, double x, double z, double reach, Consumer<VoxelLod.Key> out) {
+    private static void split(VoxelLod.Key unit, double x, double z, double reach, int detail,
+            Consumer<VoxelLod.Key> out) {
         double distance = VoxelLod.distance(unit, x, z);
         if (distance > reach) return;
-        if (unit.level() > 0 && distance < VoxelLod.SPLIT * unit.size()) {
+        if (unit.level() > 0 && distance < VoxelLod.split(unit.level(), detail) * unit.size()) {
             for (int i = 0; i < 4; i++) {
                 split(new VoxelLod.Key(unit.level() - 1, unit.x() * 2 + (i & 1), unit.z() * 2 + (i >> 1)), x, z, reach,
-                    out);
+                    detail, out);
             }
         } else if (unit.level() < VoxelData.LEVELS - 1) {
             addTiles(unit, x, z, reach, out);

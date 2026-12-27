@@ -6,3 +6,4 @@ net.minecraft.client.renderer.RenderPipelines net.minecraft.client.renderer.pipe
 com.mojang.renderpearl.backend.api.BackendRenderPipeline.CreateInfo com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline.CreateInfo
 com.mojang.renderpearl.api.commands.RenderPassDescriptor dev.voidclient.amethyst.PassDescriptor
 net.minecraft.client.renderer.texture.AbstractTexture net.minecraft.client.renderer.texture.TextureHandle
+com.mojang.brigadier.arguments.IntegerArgumentType net.minecraft.commands.arguments.IntegerArgument

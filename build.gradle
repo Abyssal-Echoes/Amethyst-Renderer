@@ -136,7 +136,7 @@ def serverJar = tasks.register('serverJar', Jar) {
     archiveBaseName = 'amethyst-server'
     from(sourceSets.main.output) {
         include 'dev/voidclient/amethyst/servermixin/**'
-        ['ServerTerrain', 'SavedChunk', 'TerrainPayload', 'TerrainWire', 'VoxelStore', 'VoxelData', 'Voxelizer',
+        ['ServerTerrain', 'ServerGeneration', 'ServerCommand', 'SavedChunk', 'TerrainPayload', 'TerrainWire', 'VoxelStore', 'VoxelData', 'Voxelizer',
          'SectionBiomes'].each {
             include "dev/voidclient/amethyst/${it}.class", "dev/voidclient/amethyst/${it}\$*.class"
         }

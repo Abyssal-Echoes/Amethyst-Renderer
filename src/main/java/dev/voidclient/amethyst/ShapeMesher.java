@@ -71,7 +71,7 @@ final class ShapeMesher {
         int originZ = Math.floorMod(key.z() * side, TerrainShapes.SIDE);
         int sea = tile.sea();
         // One biome sample can tint many horizon patches. Keep the budget bounded at extreme radii.
-        int biomeStep = Math.min(side, Math.max(16 >> quality, step * 2));
+        int biomeStep = Math.min(side, Math.max(quality == 2 && step == 1 ? 2 : 16 >> quality, step * 2));
         int biomeSide = side / biomeStep;
         var palette = tile.biomes() == null ? null : new TerrainBiomes.Land[biomeSide * biomeSide];
         int[] starts = detail.starts().clone();
@@ -142,6 +142,20 @@ final class ShapeMesher {
                             ground = TerrainBiomes.ROCK;
                         }
                         green = land.horizon(trees && quality > 0);
+                        // Single patches are forest or clearing, as the trees nearer by leave them. Larger ones are
+                        // too far away to tell.
+                        if (trees && quality > 0 && size == 1 && y >= sea && land.forest().cover >= 10
+                                && (ground == TerrainBiomes.GRASS || ground == TerrainBiomes.PODZOL
+                                    || ground == TerrainBiomes.SNOW)) {
+                            int random = ForestLod.hash(key.x() * side + x, key.z() * side + z, tile.biomes().seed());
+                            if ((random & 4095) * 100 < land.forest().cover * 4096) {
+                                ground = TerrainBiomes.GRASS;
+                                material = grass;
+                                green = Colors.shade(land.canopy(), 215 + (random >>> 26 & 3) * 13);
+                            } else {
+                                green = land.grass();
+                            }
+                        }
                     }
                     // A fixed diffuse slope term keeps the relief visible without a per-pixel normal calculation.
                     int shade = Math.clamp(228 + (a - d) * 3 / size, 152, 255);

@@ -36,7 +36,9 @@ import org.slf4j.LoggerFactory;
  * until their tiles, their overlap with normal terrain or the textures change.
  */
 final class VoxelLod implements AutoCloseable {
-    static final float SPLIT = 2.0F;
+    private static final float SPLIT = 2.0F;
+    /** The same for the coarsest units in the highest detail: those have no trees, only their color on the ground. */
+    private static final float TREES_SPLIT = 3.0F;
     private static final int MESH_THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 5, 2, 4);
     private static final int MAX_BUILDS = MESH_THREADS * 2 + 1;
     private static final long UPLOAD_BUDGET = 6L << 20;
@@ -327,7 +329,8 @@ final class VoxelLod implements AutoCloseable {
         // Only the finest units can hide single chunks at once, so they always reach past the render distance. At 32
         // chunks the edge fell into coarser ones, which waited for a new mesh at every chunk border crossed.
         double nearest = Math.sqrt(dx * dx + dz * dz);
-        if (key.level > 0 && (nearest < SPLIT * size || nearest < (near + 2) * 16.0)) {
+        int detail = GraphicsProfiles.surfaceDetail();
+        if (key.level > 0 && (nearest < split(key.level, detail) * size || nearest < (near + 2) * 16.0)) {
             for (int i = 0; i < 4; i++) {
                 select(new Key(key.level - 1, key.x * 2 + (i & 1), key.z * 2 + (i >> 1)), cameraX, cameraZ, reach,
                     near, present, loaded, settledBefore, now, out);
@@ -353,6 +356,11 @@ final class VoxelLod implements AutoCloseable {
             }
         }
         out.add(key);
+    }
+
+    /** How many times its size a unit may be away from the camera and still be split. */
+    static float split(int level, int detail) {
+        return level == VoxelData.LEVELS - 1 && detail == 2 ? TREES_SPLIT : SPLIT;
     }
 
     private static boolean allLoaded(Key key, HorizonRenderer.LoadedChunks loaded) {
