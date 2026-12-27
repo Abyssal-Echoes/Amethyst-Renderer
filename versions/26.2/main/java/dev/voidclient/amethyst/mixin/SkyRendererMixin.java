@@ -50,7 +50,7 @@ abstract class SkyRendererMixin {
 
     @Inject(method = "renderSun", at = @At("HEAD"), cancellable = true)
     private void amethyst$sun(float alpha, PoseStack pose, CallbackInfo callback) {
-        if (ShaderPacks.hidesSky("sun")) {
+        if (ShaderPacks.switchedOff("sun")) {
             callback.cancel();
         }
         EntityDraws.celestialStage(4);
@@ -58,7 +58,7 @@ abstract class SkyRendererMixin {
 
     @Inject(method = "renderMoon", at = @At("HEAD"), cancellable = true)
     private void amethyst$moon(MoonPhase phase, float alpha, PoseStack pose, CallbackInfo callback) {
-        if (ShaderPacks.hidesSky("moon")) {
+        if (ShaderPacks.switchedOff("moon")) {
             callback.cancel();
         }
         EntityDraws.celestialStage(5);
@@ -71,7 +71,7 @@ abstract class SkyRendererMixin {
 
     @Inject(method = "renderStars", at = @At("HEAD"), cancellable = true)
     private void amethyst$stars(float alpha, PoseStack pose, CallbackInfo callback) {
-        if (ShaderPacks.hidesSky("stars")) {
+        if (ShaderPacks.switchedOff("stars")) {
             callback.cancel();
         }
     }

@@ -279,7 +279,8 @@ final class PackUniforms {
                 .transform(new Vector3f(0.0F, 100.0F, 0.0F));
             new Matrix4f(view).transformDirection(flashWorld, flashView);
         }
-        out.putFloat(flashView.x).putFloat(flashView.y).putFloat(flashView.z).putFloat(flash).putFloat(previousEndFlash);
+        vec3(out, flashView.x, flashView.y, flashView.z);
+        out.putFloat(flash).putFloat(previousEndFlash);
         var biome = level == null || player == null ? PackBiome.NONE : PackBiome.at(level, player.blockPosition());
         out.putInt(biome.id()).putInt(biome.category()).putInt(biome.precipitation()).putFloat(biome.temperature())
             .putFloat(biome.rainfall());

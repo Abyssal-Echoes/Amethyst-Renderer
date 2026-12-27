@@ -788,7 +788,7 @@ public final class ShaderPacks {
     }
 
     /** Whether the active shader pack turns off the game's sun, moon or stars, as {@code sun=false} does. */
-    public static boolean hidesSky(String name) {
+    public static boolean switchedOff(String name) {
         return renderer != null && renderer.failed == null
             && "false".equalsIgnoreCase(renderer.switches.getOrDefault(name, "true").trim());
     }

@@ -5,6 +5,7 @@
   "client": [
     "BaseGpuTextureMixin",
     "BiomeManagerAccessor",
+    "HudVignetteMixin",
     "CameraMixin",
     "ClientPacketListenerMixin",
     "ChunkGeneratorMixin",
