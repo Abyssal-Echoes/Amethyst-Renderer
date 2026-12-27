@@ -117,7 +117,7 @@ class ServerTerrainTest {
         var tiles = new ArrayList<VoxelLod.Key>();
         double x = -913.5;
         double z = 77.0;
-        SentTerrain.wanted(x, z, 128 * 16.0, tiles::add);
+        SentTerrain.wanted(x, z, 128 * 16.0, 2, tiles::add);
         assertEquals(tiles.size(), new HashSet<>(tiles).size());
         var at = new HashSet<>(tiles);
         for (int distance = 0; distance < 126 * 16; distance += 24) {

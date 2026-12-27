@@ -54,11 +54,16 @@ record TerrainBiomes(long seed, Lookup lookup) {
 
         int horizon(boolean trees) {
             if (!trees || forest.cover < 30) return grass;
-            int leaf = forest.main.horizon(leaves);
+            int leaf = canopy();
             int mix = forest.cover * 2;
             int rb = ((grass & 0xff00ff) * (256 - mix) + (leaf & 0xff00ff) * mix) >>> 8 & 0xff00ff;
             int g = ((grass & 0xff00) * (256 - mix) + (leaf & 0xff00) * mix) >>> 8 & 0xff00;
             return rb | g;
+        }
+
+        /** The color of a forest seen from far away, as a tint for the top of grass. */
+        int canopy() {
+            return forest.main.horizon(leaves);
         }
     }
 
@@ -242,6 +247,12 @@ record TerrainBiomes(long seed, Lookup lookup) {
         };
     }
 
+    /**
+     * How bright crowns are from far away beside the top of grass, of 255: leaves are darker, and mostly their shaded
+     * sides are seen. Tinted like grass, forests turned into pale meadows where the last trees are drawn.
+     */
+    static final int CANOPY = 120;
+
     enum Tree {
         OAK, DARK_OAK, BIRCH, SPRUCE, PALE_OAK, JUNGLE, ACACIA, CHERRY, MANGROVE,
         RED_POPLAR, ORANGE_POPLAR, YELLOW_POPLAR, RED_CAP, BROWN_CAP;
@@ -259,8 +270,9 @@ record TerrainBiomes(long seed, Lookup lookup) {
             return switch (this) {
                 case CHERRY -> 0xe9a6bd;
                 case ORANGE_POPLAR -> 0xc97432;
-                case DARK_OAK -> Colors.shade(foliage, 182) & 0xffffff;
-                default -> tint(foliage);
+                case DARK_OAK, PALE_OAK -> Colors.shade(foliage, CANOPY * 7 / 8) & 0xffffff;
+                case RED_POPLAR, YELLOW_POPLAR, RED_CAP, BROWN_CAP -> tint(foliage);
+                default -> Colors.shade(tint(foliage), CANOPY) & 0xffffff;
             };
         }
     }
