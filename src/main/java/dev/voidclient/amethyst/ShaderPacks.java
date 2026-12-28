@@ -941,8 +941,9 @@ public final class ShaderPacks {
         final ByteBuffer distantDepthData = ByteBuffer.allocateDirect(144).order(ByteOrder.nativeOrder());
         /** Whether {@link #lod} writes the depth of distant terrain itself. */
         boolean ownDistant;
-        /** Whether {@link #lod} is quicker with its depth drawn first. That pays off for packs that light it right away. */
+        /** Whether {@link #lod} and {@link #terrain} are quicker with their depth first. It pays off for packs that light them right away. */
         private final QuickerWay distantWay;
+        private final QuickerWay nearWay;
         CompiledRenderPipeline distantDepthOpaque;
         CompiledRenderPipeline distantDepthClear;
         CompiledRenderPipeline distantDepthFar;
@@ -1238,6 +1239,7 @@ public final class ShaderPacks {
         private Renderer(String name, int generation) {
             this.name = name;
             distantWay = new QuickerWay("Distant terrain with " + name);
+            nearWay = new QuickerWay("Terrain with " + name);
             this.loadingStatus = "Loading " + name;
             this.generation = generation;
             this.dimension = dimensionId.toString();
@@ -2635,8 +2637,9 @@ public final class ShaderPacks {
                 PackTranslator.Mode mode, RenderPipeline vanilla) {
             needsFocus |= translated.samplers().contains(PackTranslator.FOCUS_SAMPLER);
             boolean shadowPass = mode.shadow();
-            var depthOnly = mode == PackTranslator.Mode.DH_TERRAIN && distantDepth(mode, translated) && !suffix.endsWith("_far")
-                ? PackTranslator.depthOnly(translated, true) : null;
+            var depthOnly = mode == PackTranslator.Mode.TERRAIN
+                    || mode == PackTranslator.Mode.DH_TERRAIN && distantDepth(mode, translated) && !suffix.endsWith("_far")
+                ? PackTranslator.depthOnly(translated, mode.distant()) : null;
             if (depthOnly != null) translated = PackTranslator.invariant(translated);
             var id = Identifier.fromNamespaceAndPath("amethyst_renderer",
                 prefix + program + suffix);
@@ -2761,15 +2764,15 @@ public final class ShaderPacks {
                 builder.withDepthStencilState(Optional.of(usual));
             }
             var extra = extraPipelines(program, builder, blends, GpuFormat.D32_FLOAT, formats, masks, otherBlends);
-            var depth = afterDepth == null ? null : compileDepthOnly(program + suffix, depthOnly, builder, formats);
+            var depth = afterDepth == null ? null : compileDepthOnly(program + suffix, depthOnly, mode, builder, formats);
             return new Pass(program + suffix, pipeline, compiled, targets, translated.samplers(), translated.samplerTypes(),
                 extra, depth == null ? null : new DepthFirst(depth, afterDepth));
         }
 
         /** The pipeline that draws only a program's depth, in the same render pass; null if it does not compile. */
         private CompiledRenderPipeline compileDepthOnly(String program, PackTranslator.Program translated,
-                RenderPipeline.Builder builder, GpuFormat[] formats) {
-            if (PackTranslator.keepsPlaces(translated.vertex())) {
+                PackTranslator.Mode mode, RenderPipeline.Builder builder, GpuFormat[] formats) {
+            if (mode.distant() && PackTranslator.keepsPlaces(translated.vertex())) {
                 // Without the pack's own work on each corner. The samplers stay those the pipeline is laid out for.
                 var plain = PackTranslator.depthOnly(PackTranslator.translate("void main() { gl_Position = ftransform(); }\n",
                     "void main() { }\n", defines(), PackTranslator.Mode.DH_TERRAIN, List.of(), 120), true);
@@ -2971,8 +2974,15 @@ public final class ShaderPacks {
                 attachWorld(descriptor, target);
             }
             descriptor.withDepthAttachment(mainDepth, OptionalDouble.empty());
+            boolean depthFirst = terrain.depthFirst != null && nearWay.beginSecond();
             try (var pass = encoder.createRenderPass(descriptor.build())) {
-                for (var compiled : terrain.all()) {
+                var programs = new ArrayList<CompiledRenderPipeline>(terrain.all);
+                if (depthFirst) {
+                    programs.set(0, terrain.depthFirst.color);
+                    programs.addFirst(terrain.depthFirst.depth);
+                }
+                for (var compiled : programs) {
+                    if (depthFirst && compiled == terrain.depthFirst.color) PassTimings.mark(pass, "terrain color");
                     pass.setPipeline(compiled);
                     RenderSystem.bindDefaultUniforms(pass);
                     pass.setUniform("Projection", terrainProjection);
@@ -2982,6 +2992,7 @@ public final class ShaderPacks {
                     TerrainBatches.redrawOpaque(pass);
                 }
             }
+            if (terrain.depthFirst != null) nearWay.end();
         }
 
         /** Set when the buffers are new, so the next frame clears even the ones the pack keeps. */
@@ -3666,6 +3677,7 @@ public final class ShaderPacks {
             job.close();
             playerShadow.close();
             distantWay.close();
+            nearWay.close();
             if (storage != null) {
                 storage.close();
                 storage = null;

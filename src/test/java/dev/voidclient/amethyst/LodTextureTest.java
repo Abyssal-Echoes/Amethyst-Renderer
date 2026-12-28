@@ -47,8 +47,11 @@ class LodTextureTest {
                 varying + "void main(){ treeColor = gl_Color" + swizzle + "; gl_Position = ftransform(); }",
                 varying + "void main(){ gl_FragColor = vec4(treeColor.rgb * 0.6, 1.0); }",
                 "", Mode.DH_TERRAIN, List.of(), 330);
-            assertTrue(program.vertex().contains("amethystLodUV = amethystLodCoordinates();"));
+            assertTrue(program.vertex().contains("    amethystHandOnFace();"));
             var fragment = program.fragment();
+            // The face is read back before anything needs what is on it.
+            int read = fragment.indexOf("    amethystReadFace();");
+            assertTrue(read > 0 && read < fragment.indexOf(" *= amethystSurfaceDetail();"));
             assertTrue(fragment.contains("in " + type + " amethystLodInput;"));
             assertTrue(fragment.contains("texelFetch(amethystDistantAtlas, pixel, mip)"));
             int detail = fragment.indexOf("treeColor.rgb *= amethystSurfaceDetail();");

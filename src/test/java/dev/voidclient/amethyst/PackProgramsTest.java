@@ -83,4 +83,39 @@ class PackProgramsTest {
             ShaderPack.features("a = b\n  iris.features.optional = CUSTOM_IMAGES \\\n SSBO FADE_VARIABLE\nc = SSBO\n").keySet());
         org.junit.jupiter.api.Assertions.assertTrue(ShaderPack.features("#iris.features.optional = SSBO\n").isEmpty());
     }
+
+    /** Only programs that surely leave vertices in place may have their depth drawn by a program of Amethyst's own. */
+    @Test
+    void knowsProgramsThatKeepVerticesInPlace() {
+        String plain = "vec4 position = gbufferModelViewInverse * gl_ModelViewMatrix * gl_Vertex;\n";
+        assertTrue(keeps("gl_Position = ftransform();"));
+        assertTrue(keeps(plain + "float height = position.y + cameraPosition.y;\n"
+            + "gl_Position = dhProjection * gbufferModelView * position; gl_Position.xy = TAAJitter(gl_Position.xy, gl_Position.w);"));
+        assertFalse(keeps(plain + "position.y -= curve(position.xz); gl_Position = dhProjection * gbufferModelView * position;"));
+        assertFalse(keeps(plain + "position.y -= 0.125; gl_Position = dhProjection * gbufferModelView * position;"));
+        assertFalse(keeps("vec3 p = gl_Vertex.xyz; p = floor(p + 0.5); gl_Position = dhProjection * gbufferModelView * vec4(p, 1.0);"));
+        assertFalse(keeps("vec4 bent = bend(gl_Vertex); gl_Position = gl_ProjectionMatrix * gl_ModelViewMatrix * bent;"));
+    }
+
+    private static boolean keeps(String main) {
+        var program = PackTranslator.translate("uniform mat4 gbufferModelView, gbufferModelViewInverse, dhProjection;\n"
+            + "uniform vec3 cameraPosition;\nvec2 TAAJitter(vec2 at, float w) { return at; }\nfloat curve(vec2 at) { return at.x; }\n"
+            + "vec4 bend(vec4 at) { return at; }\nvoid main() {\n" + main + "\n}\n", "void main() { gl_FragData[0] = vec4(1.0); }\n", "",
+            PackTranslator.Mode.DH_TERRAIN, java.util.List.of(), 120);
+        return PackTranslator.keepsPlaces(program.vertex());
+    }
+
+    /** The depth of a program leaves out the same pixels and writes no color. */
+    @Test
+    void drawsOnlyTheDepth() {
+        var program = PackTranslator.translate("varying vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = gl_MultiTexCoord0.xy; }\n",
+            "varying vec2 uv;\nuniform sampler2D texture;\nvoid main() { vec4 color = texture2D(texture, uv); if (color.a < 0.3) discard;"
+            + " /* DRAWBUFFERS:02 */ gl_FragData[0] = color; gl_FragData[1] = vec4(1.0); }\n", "", PackTranslator.Mode.TERRAIN,
+            java.util.List.of(), 120);
+        var depth = PackTranslator.depthOnly(program, false);
+        assertTrue(depth.fragment().contains("discard"));
+        assertFalse(java.util.regex.Pattern.compile("\\)\\s*out\\s").matcher(depth.fragment()).find());
+        assertTrue(depth.vertex().contains("invariant gl_Position;"));
+        assertTrue(PackTranslator.invariant(program).vertex().contains("invariant gl_Position;"));
+    }
 }
