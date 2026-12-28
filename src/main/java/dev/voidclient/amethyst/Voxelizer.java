@@ -2,6 +2,8 @@ package dev.voidclient.amethyst;
 
 import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntUnaryOperator;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BlockTags;
@@ -176,6 +178,28 @@ final class Voxelizer {
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
+    /** Columns that were stored, to be filled again: at hundreds of chunks a second, new ones made longer pauses. */
+    private static final ConcurrentLinkedQueue<int[]> SPARE = new ConcurrentLinkedQueue<>();
+    private static final AtomicInteger SPARES = new AtomicInteger();
+
+    /** Takes back an array {@link #voxelize} made, which nothing may use from now on. */
+    static void recycle(int[] voxels) {
+        if (SPARES.incrementAndGet() <= 64) SPARE.add(voxels);
+        else SPARES.decrementAndGet();
+    }
+
+    private static int[] blank(int length) {
+        var spare = SPARE.poll();
+        if (spare != null) {
+            SPARES.decrementAndGet();
+            if (spare.length == length) {
+                Arrays.fill(spare, 0);
+                return spare;
+            }
+        }
+        return new int[length];
+    }
+
     /**
      * Converts sections, lowest first, of a world {@code height} blocks tall with its sea {@code sea} blocks above
      * its floor. Missing sections are air.
@@ -183,7 +207,7 @@ final class Voxelizer {
      */
     static int[] voxelize(LevelChunkSection[] sections, int height, int sea, BiomeNumbers biomes) {
         int layer = 256;
-        var voxels = new int[layer * height];
+        var voxels = blank(layer * height);
         var emission = Scratch.of(voxels.length).emission;
         Arrays.fill(emission, (byte) 0);
         var known = new IdentityHashMap<Holder<Biome>, Integer>();

@@ -17,13 +17,16 @@ import org.slf4j.LoggerFactory;
 final class NearbyChunks implements AutoCloseable {
     /** Chunks along one side of the squares made at once, twice as many as the finest units have. */
     private static final int SIDE = 16;
-    /** Threads that stay on the slow cores of a processor with two kinds, and leave the others to the game. */
-    private static final int QUIET = Math.min(7, QuietThreads.slowCores() - 1);
+    /**
+     * Threads that stay on the slow cores of a processor with two kinds, and leave the others to the game. More were no
+     * faster, and the chunks they all hold unfinished made the pauses to clean up memory longer.
+     */
+    private static final int QUIET = Math.min(4, QuietThreads.slowCores() - 1);
     /**
      * Without slow cores, more than two take the fast ones from the thread that draws: a third one made a fifth more
-     * chunks a second and cost a tenth of the frame rate. With them, two more help while a frame limit leaves time.
+     * chunks a second and cost a tenth of the frame rate.
      */
-    private static final int THREADS = QUIET > 0 ? QUIET + 2 : Math.clamp(Runtime.getRuntime().availableProcessors() / 8, 1, 2);
+    private static final int THREADS = Math.max(0, QUIET) + Math.clamp(Runtime.getRuntime().availableProcessors() / 8, 1, 2);
     private static final AtomicInteger MADE = new AtomicInteger();
 
     private final ServerLevel level;
@@ -130,7 +133,7 @@ final class NearbyChunks implements AutoCloseable {
         }
         // Asked again once the save has been read.
         if (waits[0]) taken.remove(square.pack());
-        while (!closed && voxels.store.pending() > SIDE * SIDE) Thread.sleep(20L);
+        while (!closed && voxels.store.pending() > 256) Thread.sleep(20L);
     }
 
     @Override

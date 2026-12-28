@@ -396,6 +396,7 @@ final class VoxelStore implements AutoCloseable {
                         }
                     }
                 }
+                Voxelizer.recycle(column.voxels);
                 long chunk = ChunkPos.pack(column.chunkX, column.chunkZ);
                 boolean added0;
                 synchronized (chunks) {
