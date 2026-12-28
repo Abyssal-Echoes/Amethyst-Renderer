@@ -160,6 +160,9 @@ final class SurfaceLod {
     private final int[] bergTile = new int[AREA];
     private int packedIce, blueIce, seaIce, snowTop;
     private boolean floating;
+    private boolean canopy;
+    /** For {@link #tops}: ground right under a crown, which no face has to show but any may cover. */
+    private static final int BURIED = -1;
     /** The side of a grass block: soil under a tinted edge. */
     private static final int GRASS_SIDE = GROUND_TYPES;
     /** The side of a block of soil under a layer of snow. */
@@ -294,7 +297,7 @@ final class SurfaceLod {
             }
         }
         floating = icebergs(key, tile, grid, pitch, quality);
-        boolean canopy = trees && span == 1 && forest.grow(key, tile, grid, quality, sea, elevation, material);
+        canopy = trees && span == 1 && forest.grow(key, tile, grid, quality, sea, elevation, material);
         // Keep the original direction buckets so existing CPU face culling, shaders and water still work.
         int[] starts = new int[8];
         for (int dir = 0; dir < 7; dir++) {
@@ -308,7 +311,7 @@ final class SurfaceLod {
             else if (dir > 1) walls(dir);
             if (floating && dir == 1) iceTops();
             else if (floating && dir > 1 && dir < 6) bergWalls(dir);
-            if (canopy && dir < 6) forest.emit(this, dir);
+            if (canopy && dir < 6) forest.emit(this, dir, elevation);
             if (vegetation && dir > 1 && dir < 6 && span == 1 && key.level() < SeaPlants.LEVELS) kelp(key, grid, dir);
         }
         starts[7] = end / 4;
@@ -368,14 +371,14 @@ final class SurfaceLod {
                 int north = i >= side ? elevation[i - side] : 0;
                 int rise = Math.max(Math.max(east, west), Math.max(south, north)) - h;
                 if (rise > 0) tint[i] = Colors.shade(tint[i], rise == 1 ? 224 : 195) & 0xffffff;
-                plane[i] = h;
+                plane[i] = canopy && forest.over(i, h) != 0 ? BURIED : h;
             }
         }
         for (int z = 0; z < side; z++) {
             for (int x = 0; x < side; x++) {
                 int i = z * side + x;
                 int h = plane[i];
-                if (h == 0) continue;
+                if (h <= 0) continue;
                 int width = 1, depth = 1;
                 while (x + width < side && same(i, i + width, water)) width++;
                 rows: while (z + depth < side) {
@@ -412,6 +415,7 @@ final class SurfaceLod {
     }
 
     private boolean same(int a, int b, boolean water) {
+        if (plane[b] == BURIED) return forest.over(b, elevation[b]) > plane[a];
         return plane[a] == plane[b] && (water ? waterTint[a] == waterTint[b] && shore[a] == shore[b]
             : material[a] == material[b] && tint[a] == tint[b] && light[a] == light[b]);
     }
@@ -434,6 +438,8 @@ final class SurfaceLod {
                 if (adjacent == 0 && h != 0 && seabed[i] < h && floor > seabed[i] - reach / 2) {
                     floor = Math.max(0, Math.floorDiv(seabed[i] - reach / 2, reach) * reach);
                 }
+                // Hidden by a crown on the lower ground in front of it.
+                if (adjacent != 0 && adjacent < h && canopy && forest.over(i + dx + dz * side, adjacent) >= h) floor = h;
                 int kind = h == 0 ? 0 : layer[i] ? SNOWY_SIDE : material[i];
                 int edge = h == 0 ? 0 : edgeTint[i];
                 // Under water a wall takes its seabed's light. A bright one stands out as a pale wall through

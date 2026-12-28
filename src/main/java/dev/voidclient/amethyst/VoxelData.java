@@ -87,9 +87,15 @@ final class VoxelData {
         int[] values = new int[256];
         byte[] raw = new byte[0];
         byte[] packed = new byte[0];
+        private short[] indexes = new short[0];
 
         Scratch() {
             palette.defaultReturnValue(-1);
+        }
+
+        short[] indexes(int length) {
+            if (indexes.length < length) indexes = new short[length];
+            return indexes;
         }
 
         byte[] raw(int length) {
@@ -106,22 +112,26 @@ final class VoxelData {
         var palette = scratch.palette;
         palette.clear();
         var values = scratch.values;
+        var indexes = scratch.indexes(voxels.length);
         int size = 0;
         int last = voxels.length == 0 ? 0 : voxels[0] + 1;
-        for (int voxel : voxels) {
+        int index = 0;
+        for (int i = 0; i < voxels.length; i++) {
+            int voxel = voxels[i];
             // Neighboring voxels are usually equal, which skips most of the lookups.
-            if (voxel == last) {
-                continue;
-            }
-            last = voxel;
-            if (palette.get(voxel) < 0) {
-                if (size == 65536) {
-                    throw new IllegalStateException("Too many voxel values in one tile");
+            if (voxel != last) {
+                last = voxel;
+                index = palette.putIfAbsent(voxel, size);
+                if (index < 0) {
+                    if (size == 65536) {
+                        throw new IllegalStateException("Too many voxel values in one tile");
+                    }
+                    index = size;
+                    if (size == values.length) values = scratch.values = Arrays.copyOf(values, size * 2);
+                    values[size++] = voxel;
                 }
-                palette.put(voxel, size);
-                if (size == values.length) values = scratch.values = Arrays.copyOf(values, size * 2);
-                values[size++] = voxel;
             }
+            indexes[i] = (short) index;
         }
         if (size == 1) {
             return ByteBuffer.allocate(9).put((byte) 0).putInt(voxels.length).putInt(values[0]).array();
@@ -129,19 +139,13 @@ final class VoxelData {
         boolean wide = size > 256;
         int rawLength = voxels.length * (wide ? 2 : 1);
         var raw = scratch.raw(rawLength);
-        int previous = voxels[0];
-        int index = palette.get(previous);
-        for (int i = 0; i < voxels.length; i++) {
-            if (voxels[i] != previous) {
-                previous = voxels[i];
-                index = palette.get(previous);
+        if (wide) {
+            for (int i = 0; i < voxels.length; i++) {
+                raw[2 * i] = (byte) indexes[i];
+                raw[2 * i + 1] = (byte) (indexes[i] >> 8);
             }
-            if (wide) {
-                raw[2 * i] = (byte) index;
-                raw[2 * i + 1] = (byte) (index >> 8);
-            } else {
-                raw[i] = (byte) index;
-            }
+        } else {
+            for (int i = 0; i < voxels.length; i++) raw[i] = (byte) indexes[i];
         }
         var compressor = LZ4.fastCompressor();
         int most = compressor.maxCompressedLength(rawLength);
@@ -210,6 +214,19 @@ final class VoxelData {
         for (int y = 0; y < parentHeight; y++) {
             for (int z = 0; z < half; z++) {
                 for (int x = 0; x < half; x++) {
+                    // Most of a tile is plain ground or open air.
+                    if (2 * y + 1 < childHeight) {
+                        int i = index(2 * x, 2 * y, 2 * z), above = i + TILE * TILE;
+                        int first = child[i];
+                        if (first >>> 8 == 0 || first >>> 16 != 0) {
+                            if (child[i + 1] == first && child[i + TILE] == first && child[i + TILE + 1] == first
+                                    && child[above] == first && child[above + 1] == first && child[above + TILE] == first
+                                    && child[above + TILE + 1] == first) {
+                                parent[index(quarterX * half + x, y, quarterZ * half + z)] = first;
+                                continue;
+                            }
+                        }
+                    }
                     int count = 0;
                     int sky = 0;
                     int block = 0;

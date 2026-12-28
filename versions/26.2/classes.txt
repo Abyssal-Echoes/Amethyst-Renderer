@@ -59,3 +59,4 @@ net.minecraft.world.level.levelgen.densityfunction.DensityFunction net.minecraft
 net.minecraft.world.level.levelgen.densityfunction.DensitySampler dev.voidclient.amethyst.DensitySampler
 net.minecraft.world.level.levelgen.densityfunction.DensitySamplerSet dev.voidclient.amethyst.DensitySamplerSet
 net.minecraft.world.level.levelgen.densityfunction.SamplerContext dev.voidclient.amethyst.SamplerContext
+net.minecraft.client.renderer.DynamicGpuData net.minecraft.client.renderer.DynamicUniforms

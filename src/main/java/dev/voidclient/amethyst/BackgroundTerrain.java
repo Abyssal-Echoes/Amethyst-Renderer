@@ -152,6 +152,12 @@ final class BackgroundTerrain implements AutoCloseable {
         return fps < 100 ? Math.max(1, requests / 2) : requests;
     }
 
+    /** Whether a frame limit or VSync leaves the processor time to spare. */
+    private static boolean capped(Minecraft minecraft) {
+        int limit = minecraft.getFramerateLimitTracker().getFramerateLimit();
+        return limit < 260 && minecraft.getFps() >= 0.95 * limit;
+    }
+
     static int maxInFlight(long averageTickNanos) {
         return averageTickNanos < IDLE_TICK_NANOS ? MAX_IN_FLIGHT : BUSY_IN_FLIGHT;
     }
@@ -198,7 +204,7 @@ final class BackgroundTerrain implements AutoCloseable {
                     var progress = shapes.progress();
                     boolean ready = enabled && budget > 1 && progress != null && progress.finished();
                     nearby.update(center.x(), center.z(), Math.min(far, NearbyChunks.radius(GraphicsProfiles.surfaceDetail())),
-                        !ready ? 0 : menu ? 1 : budget);
+                        !ready ? 0 : menu ? 1 : budget == 8 && capped(minecraft) ? 10 : budget);
                 }
             } else {
                 report("shape sampling unavailable", far);

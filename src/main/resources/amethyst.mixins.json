@@ -54,6 +54,7 @@
     "SpriteContentsAccessor",
     "TextureAtlasAccessor",
     "UberGpuBufferMixin",
+    "UtilMixin",
     "VideoSettingsMixin",
     "WorldOpenFlowsMixin",
     "TextureManagerAccessor",

@@ -32,7 +32,7 @@ Turn it on in Video Settings → Terrain and pick a distance, from 16 chunks to 
 
 You don't have to pre-generate anything. Chunks you've explored come from your save, and the rest is estimated from the world generator. On our test PC a 2048-chunk radius was ready in about 5 seconds (2.6 while paused) and used under 4 MiB of disk. The Generation page shows the progress and can pre-generate the whole radius in one go.
 
-Around you, up to 96 chunks out, you see the real chunks before the game generates them. Nothing is written to your save. Farther out, trees are a preview with their own switch. Dimensions with a ceiling, like the Nether, don't get distant terrain.
+Around you, up to 128 chunks out, you see the real chunks before the game generates them. Nothing is written to your save. Farther out, trees are a preview with their own switch. Dimensions with a ceiling, like the Nether, don't get distant terrain.
 
 ![shaders](https://cdn.modrinth.com/data/cached_images/13e99e576aace09b9d9542d82d28b3f8e10bcaf8_0.webp)
 

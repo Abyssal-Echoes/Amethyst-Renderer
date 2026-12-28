@@ -7,10 +7,13 @@ import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import net.minecraft.TracingExecutor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
@@ -41,7 +44,39 @@ public final class ScratchGeneration {
     /** Chunks handed to the shared generation threads at once, so they stay free for the game. */
     private static final int AT_ONCE = Math.clamp(Runtime.getRuntime().availableProcessors() / 6, 1, 4);
 
+    /** Runs what it is given at once. */
+    public static final TracingExecutor HERE = new TracingExecutor(new AbstractExecutorService() {
+        @Override
+        public void execute(Runnable command) {
+            command.run();
+        }
+
+        @Override
+        public void shutdown() {}
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            return List.of();
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return false;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return false;
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return false;
+        }
+    });
+
     private static final ThreadLocal<Boolean> WORKING = ThreadLocal.withInitial(() -> false);
+    private static final ThreadLocal<Boolean> ALONE = ThreadLocal.withInitial(() -> false);
 
     private final ServerLevel level;
     private final Long2ObjectOpenHashMap<ProtoChunk> chunks = new Long2ObjectOpenHashMap<>();
@@ -52,20 +87,31 @@ public final class ScratchGeneration {
         this.cancelled = cancelled;
     }
 
-    /** Generates the wanted chunks of a square on the calling thread, and hands over each one that is done. */
+    /**
+     * Generates the wanted chunks of a square and hands over each one that is done.
+     *
+     * @param alone whether the calling thread does all of it, instead of sharing it with the game's own threads
+     */
     public static void generate(ServerLevel level, int minX, int minZ, int side, Predicate<ChunkPos> wanted,
-            Consumer<ChunkAccess> done, BooleanSupplier cancelled) {
+            Consumer<ChunkAccess> done, BooleanSupplier cancelled, boolean alone) {
         WORKING.set(true);
+        ALONE.set(alone);
         try {
             new ScratchGeneration(level, cancelled).run(minX, minZ, side, wanted, done);
         } finally {
             WORKING.set(false);
+            ALONE.set(false);
         }
     }
 
     /** Whether the calling thread is making chunks for the distance. */
     public static boolean onThisThread() {
         return WORKING.get();
+    }
+
+    /** Whether the calling thread does by itself what the generator hands to others. */
+    public static boolean alone() {
+        return ALONE.get();
     }
 
     /** Stands in for a chunk of the world that may not be loaded for this. */
@@ -93,7 +139,7 @@ public final class ScratchGeneration {
         // Decoration reaches one chunk out, the shape of the ground looks at the biomes one farther, and both ask for
         // the structures that reach into their chunk.
         for (var pos : around(targets, 1 + STRUCTURE_REACH)) {
-            chunks.put(pos.pack(), new ProtoChunk(pos, UpgradeData.EMPTY, level, level.palettedContainerFactory(), null));
+            chunks.put(pos.pack(), new ScratchChunk(pos, level));
         }
         if (level.getServer().getWorldGenSettings().options().generateStructures()) {
             var running = new ArrayList<CompletableFuture<?>>();

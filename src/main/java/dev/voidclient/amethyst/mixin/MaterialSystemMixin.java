@@ -1,11 +1,13 @@
 package dev.voidclient.amethyst.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.voidclient.amethyst.worldgen.ParallelGeneration;
+import dev.voidclient.amethyst.worldgen.ScratchChunk;
 import dev.voidclient.amethyst.worldgen.SurfaceColumn;
 import dev.voidclient.amethyst.worldgen.SurfaceRules;
 import net.minecraft.core.BlockPos;
@@ -29,6 +31,19 @@ abstract class MaterialSystemMixin {
             @Share("column") LocalRef<SurfaceColumn> ref) {
         if (ref.get() != null && SurfaceRules.supported(rule, context)) return SurfaceRules.compile(rule, context);
         return original.call(rule, context);
+    }
+
+    // A chunk for the distance is plain stone far below its ground.
+    @ModifyExpressionValue(method = "buildSurface", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/level/levelgen/densityfunction/DensityVolume;minBlockY()I"))
+    private int amethyst$lowestSampled(int minY, @Local(argsOnly = true) ChunkAccess chunk) {
+        return ScratchChunk.bottom(chunk, minY);
+    }
+
+    @ModifyExpressionValue(method = "buildSurface", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/level/chunk/ChunkAccess;getMinY()I"))
+    private int amethyst$lowestPainted(int minY, @Local(argsOnly = true) ChunkAccess chunk) {
+        return ScratchChunk.bottom(chunk, minY);
     }
 
     @Inject(method = "buildSurface", at = @At("HEAD"))

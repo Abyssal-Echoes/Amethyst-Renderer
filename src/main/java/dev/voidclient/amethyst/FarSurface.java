@@ -15,6 +15,11 @@ final class FarSurface {
     private final int tolerance;
 
     FarSurface(TerrainShapes.Tile tile, int step) {
+        this(tile, step, null);
+    }
+
+    /** @param crowns how high forests stand over the ground at each corner, in blocks, or null */
+    FarSurface(TerrainShapes.Tile tile, int step, byte[] crowns) {
         cells = TerrainShapes.SIDE / step;
         stride = cells + 1;
         sea = tile.sea() * 4;
@@ -26,7 +31,8 @@ final class FarSurface {
         water = new byte[ground.length];
         for (int z = 0; z <= cells; z++) {
             for (int x = 0; x <= cells; x++) {
-                height[z * stride + x] = 4 * TerrainShapes.height(tile.at(x * step, z * step));
+                height[z * stride + x] = 4 * (TerrainShapes.height(tile.at(x * step, z * step))
+                    + (crowns == null ? 0 : crowns[z * stride + x]));
             }
         }
         for (int z = 0; z < cells; z += 4) {

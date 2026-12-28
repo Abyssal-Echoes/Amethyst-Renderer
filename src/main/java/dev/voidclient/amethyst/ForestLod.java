@@ -112,8 +112,7 @@ final class ForestLod {
                     // Once a tree is less than two voxels wide, represent the whole stand by its
                     // projected coverage. Quantized heights and tints allow adjacent roofs to merge.
                     int j = cz * size + cx; // the column whose height and ownership were checked
-                    int tall = forest.giants >= 32 ? 15
-                        : forest.main == Tree.SPRUCE || forest == Forest.TALL_BIRCH ? 10 : 8;
+                    int tall = forest.tall();
                     int rise = Math.max(1, (tall + (detailed ? (random >>> 29) - 3 : 0) + scale / 2) / scale);
                     base[j] = h;
                     roof[j] = h + rise;
@@ -183,7 +182,12 @@ final class ForestLod {
         }
     }
 
-    void emit(SurfaceLod out, int dir) {
+    /** How high a crown that stands right on the ground reaches over a cell with it, or 0: it hides what is below. */
+    int over(int cell, int ground) {
+        return roof[cell] != 0 && base[cell] <= ground ? roof[cell] : 0;
+    }
+
+    void emit(SurfaceLod out, int dir, int[] height) {
         if (dir < 2) {
             if (dir == 1 || stemEnd != 0) caps(out, dir);
             return;
@@ -204,7 +208,9 @@ final class ForestLod {
                 int floor = h == 0 ? 0 : base[i];
                 if (!border && h != 0) {
                     int other = i + (alongX ? size : 1) * offset;
-                    if (roof[other] != 0) {
+                    // The ground beside it may be as high as the crown.
+                    if (height[other] >= h) h = floor = 0;
+                    if (h != 0 && roof[other] != 0) {
                         if (base[other] <= floor) floor = Math.max(floor, roof[other]);
                         else if (roof[other] >= h) h = Math.min(h, base[other]);
                     }
