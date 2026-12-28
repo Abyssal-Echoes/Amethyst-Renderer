@@ -1,5 +1,6 @@
 package dev.voidclient.amethyst;
 
+import dev.voidclient.amethyst.worldgen.QuietThreads;
 import dev.voidclient.amethyst.worldgen.ScratchGeneration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,10 +18,15 @@ final class NearbyChunks implements AutoCloseable {
     /** Chunks along one side of the squares made at once, twice as many as the finest units have. */
     private static final int SIDE = 16;
     /**
-     * More of them take the processor's fast cores from the thread that draws: a third one made a fifth more chunks a
-     * second and cost a tenth of the frame rate.
+     * Threads that stay on the slow cores of a processor with two kinds, and leave the others to the game. More were no
+     * faster, and the chunks they all hold unfinished made the pauses to clean up memory longer.
      */
-    private static final int THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 8, 1, 2);
+    private static final int QUIET = Math.min(4, QuietThreads.slowCores() - 1);
+    /**
+     * Without slow cores, more than two take the fast ones from the thread that draws: a third one made a fifth more
+     * chunks a second and cost a tenth of the frame rate.
+     */
+    private static final int THREADS = Math.max(0, QUIET) + Math.clamp(Runtime.getRuntime().availableProcessors() / 8, 1, 2);
     private static final AtomicInteger MADE = new AtomicInteger();
 
     private final ServerLevel level;
@@ -40,13 +46,16 @@ final class NearbyChunks implements AutoCloseable {
         for (int i = 0; i < THREADS; i++) {
             int index = i;
             Thread.ofPlatform().name("Amethyst nearby chunks " + i).daemon(true).priority(Thread.MIN_PRIORITY)
-                .start(() -> run(index));
+                .start(() -> {
+                    if (index < QUIET) QuietThreads.settle();
+                    run(index);
+                });
         }
     }
 
     /** How far the real land reaches, in chunks. */
     static int radius(int detail) {
-        return detail == 0 ? 32 : detail == 1 ? 64 : 96;
+        return detail == 0 ? 32 : detail == 1 ? 80 : 128;
     }
 
     static int made() {
@@ -115,7 +124,7 @@ final class NearbyChunks implements AutoCloseable {
                 if (closed || voxels.store.hasChunk(chunk.getPos().x(), chunk.getPos().z())) return;
                 voxels.convert(chunk);
                 MADE.incrementAndGet();
-            }, () -> closed);
+            }, () -> closed, QUIET > 0);
         } catch (RejectedExecutionException exception) {
             // The game is shutting down.
             close();
@@ -124,7 +133,7 @@ final class NearbyChunks implements AutoCloseable {
         }
         // Asked again once the save has been read.
         if (waits[0]) taken.remove(square.pack());
-        while (!closed && voxels.store.pending() > SIDE * SIDE) Thread.sleep(20L);
+        while (!closed && voxels.store.pending() > 256) Thread.sleep(20L);
     }
 
     @Override

@@ -78,15 +78,15 @@ class SkylineTest {
             skyline.begin(cx, cy, cz, slack);
             var hidden = skyline.hidden(new ArrayList<>(units.values()));
             for (var key : hidden.keySet()) {
-                int squares = hidden.get(key);
+                long squares = hidden.get(key);
                 if (squares == MeshCells.ALL) hiddenUnits++;
-                else hiddenSquares += Integer.bitCount(squares);
+                else hiddenSquares += Long.bitCount(squares);
                 var unit = units.get(key);
                 double cell = key.size() / (double) SIDE;
                 for (int i = 0; i < 500; i++) {
                     int c = random.nextInt(SIDE * SIDE);
                     int part = SIDE / MeshCells.SIDE;
-                    if ((squares & 1 << c / SIDE / part * MeshCells.SIDE + c % SIDE / part) == 0) continue;
+                    if ((squares & 1L << c / SIDE / part * MeshCells.SIDE + c % SIDE / part) == 0) continue;
                     var to = new double[] {key.x() * (double) key.size() + (c % SIDE + random.nextDouble()) * cell,
                         unit.relief().top()[c] - 0.01, key.z() * (double) key.size() + (c / SIDE + random.nextDouble()) * cell};
                     double turn = random.nextDouble() * Math.PI * 2, lift = random.nextDouble() * 2 - 1;
@@ -107,9 +107,9 @@ class SkylineTest {
         var skyline = new Skyline();
         skyline.begin(64, 80, 64, 0.5);
         var hidden = skyline.hidden(List.of(land, wall));
-        assertEquals(MeshCells.ALL, hidden.get(land.key()));
+        assertEquals((Long) MeshCells.ALL, hidden.get(land.key()));
         // The front of the wall hides its own back, and only that.
-        assertEquals(0, hidden.get(wall.key()) & 0x0110);
+        assertEquals(0, hidden.get(wall.key()) & 0x010101010000L);
         var fading = new Skyline.Entry(wall.key(), wall.relief(), wall.highest(), false);
         skyline.begin(64, 80, 64, 0.5);
         assertTrue(skyline.hidden(List.of(land, fading)).isEmpty());

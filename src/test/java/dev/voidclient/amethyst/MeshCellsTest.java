@@ -64,7 +64,7 @@ class MeshCellsTest {
             var cells = new MeshCells(mesh, level);
             double x = (random.nextDouble() * 3 - 2) * 128 * scale, z = (random.nextDouble() * 3 - 2) * 128 * scale;
             double y = random.nextDouble() * 400 * scale;
-            int shown = random.nextInt(MeshCells.ALL + 1);
+            long shown = random.nextLong();
             int length = cells.ranges(x, y, z, 128 * scale, 63, shown, out);
             var drawn = new boolean[mesh.starts()[6]];
             for (int i = 0; i < length; i += 2) {
@@ -81,16 +81,17 @@ class MeshCellsTest {
                 int endX = d < 4 ? fx + (b & 127) : fx;
                 int endZ = d < 2 ? fz + (b >> 7 & 511) : d < 4 ? fz : fz + (b & 127);
                 int square = fz / SIDE * MeshCells.SIDE + fx / SIDE;
+                // Tops above the eye and bottoms below it go wherever they lie.
+                if (d == 0 && y >= fy * scale || d == 1 && y <= (fy + 1) * scale) continue;
                 assertEquals(square, endZ / SIDE * MeshCells.SIDE + endX / SIDE, "in several squares");
                 boolean away = switch (d) {
-                    case 0 -> y >= fy * scale;
                     case 2 -> z + fz * scale <= 0;
                     case 3 -> z + (fz + 1) * scale >= 0;
                     case 4 -> x + fx * scale <= 0;
                     case 5 -> x + (fx + 1) * scale >= 0;
                     default -> false;
                 };
-                assertTrue(away || (shown & 1 << square) == 0, "face " + d + " left out");
+                assertTrue(away || (shown & 1L << square) == 0, "face " + d + " left out");
             }
         }
         assertTrue(left > 10000, "faces left out: " + left);
@@ -101,8 +102,8 @@ class MeshCellsTest {
         int up = 1 << 23;
         int[] quads = {5 | 10 << 7 | 40 << 16 | up, 0, 0, 0, 1 | 1 << 16 | 20 << 7 | 2 << 23, 2 | 6 << 7, 0, 0};
         var cells = new MeshCells(new LodMesher.Mesh(quads, new int[] {0, 0, 1, 2, 2, 2, 2, 2}, 0, 60), 1);
-        assertEquals(20, cells.low[4]);
-        assertEquals(22, cells.high[4]);
+        assertEquals(20, cells.low[16]);
+        assertEquals(22, cells.high[16]);
         assertEquals(40, cells.low[0]);
         assertEquals(54, cells.high[0]);
         assertTrue(cells.high[1] < cells.low[1]);

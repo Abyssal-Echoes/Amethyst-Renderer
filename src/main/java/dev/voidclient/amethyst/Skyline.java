@@ -239,7 +239,7 @@ final class Skyline {
      * The units with parts out of sight behind others of the list or their own ground, for any camera within the slack
      * given to {@link #begin}, and which of their {@link MeshCells} those are.
      */
-    Map<VoxelLod.Key, Integer> hidden(List<Entry> entries) {
+    Map<VoxelLod.Key, Long> hidden(List<Entry> entries) {
         var units = new HashMap<VoxelLod.Key, Entry>(entries.size() * 2);
         var roots = new HashSet<VoxelLod.Key>();
         for (var entry : entries) {
@@ -253,12 +253,12 @@ final class Skyline {
         int x = (int) Math.floor(cameraX / size), z = (int) Math.floor(cameraZ / size);
         var order = new ArrayList<>(roots);
         order.sort(Comparator.comparingInt(key -> Math.abs(key.x() - x) + Math.abs(key.z() - z)));
-        var hidden = new HashMap<VoxelLod.Key, Integer>();
+        var hidden = new HashMap<VoxelLod.Key, Long>();
         for (var root : order) ask(root, units, hidden);
         return hidden;
     }
 
-    private void ask(VoxelLod.Key key, HashMap<VoxelLod.Key, Entry> units, Map<VoxelLod.Key, Integer> hidden) {
+    private void ask(VoxelLod.Key key, HashMap<VoxelLod.Key, Entry> units, Map<VoxelLod.Key, Long> hidden) {
         double size = key.size();
         var entry = units.get(key);
         if (entry != null) {
@@ -267,7 +267,7 @@ final class Skyline {
             if (!shows(minX, minZ, size, entry.relief, entry.highest)) {
                 hidden.put(key, MeshCells.ALL);
             } else if (entry.relief != null) {
-                int squares = askSquares(minX, minZ, size, entry, 0, 0, SIDE);
+                long squares = askSquares(minX, minZ, size, entry, 0, 0, SIDE);
                 if (squares != 0) hidden.put(key, squares);
                 // Once more as one, for the directions along the borders of its squares.
                 if (entry.whole) add(minX, minZ, size, entry.relief);
@@ -283,9 +283,10 @@ final class Skyline {
     }
 
     /** Asks about the squares of a unit that shows, from the nearest outward as well; returns the ones that do not. */
-    private int askSquares(double minX, double minZ, double size, Entry entry, int fromX, int fromZ, int side) {
+    private long askSquares(double minX, double minZ, double size, Entry entry, int fromX, int fromZ, int side) {
         if (side > SIDE / MeshCells.SIDE) {
-            int half = side / 2, squares = 0;
+            int half = side / 2;
+            long squares = 0;
             int first = (cameraX >= minX + (fromX + half) * size / SIDE ? 1 : 0)
                 | (cameraZ >= minZ + (fromZ + half) * size / SIDE ? 2 : 0);
             for (int turned = 0; turned < 4; turned++) {
@@ -295,7 +296,7 @@ final class Skyline {
             return squares;
         }
         if (!shows(minX, minZ, size, entry.relief, fromX, fromZ, side)) {
-            return 1 << fromZ / side * MeshCells.SIDE + fromX / side;
+            return 1L << fromZ / side * MeshCells.SIDE + fromX / side;
         }
         if (entry.whole) add(minX, minZ, size, entry.relief, fromX, fromZ, side);
         return 0;

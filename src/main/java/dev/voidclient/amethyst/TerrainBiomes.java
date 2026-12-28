@@ -326,6 +326,16 @@ record TerrainBiomes(long seed, Lookup lookup) {
             }
         }
 
+        /** How high the forest stands seen from far away, in blocks: nothing where most of the ground is open. */
+        int stand() {
+            return cover < 50 ? 0 : tall();
+        }
+
+        /** The usual height of its trees. */
+        int tall() {
+            return giants >= 32 ? 15 : main == Tree.SPRUCE || this == TALL_BIRCH ? 10 : 8;
+        }
+
         Tree choose(int roll) {
             if (kinds != null) {
                 for (int i = 0; i < kinds.length; i++) if (roll < rolls[i]) return kinds[i];

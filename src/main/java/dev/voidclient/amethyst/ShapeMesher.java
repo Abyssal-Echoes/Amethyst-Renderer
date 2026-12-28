@@ -82,7 +82,9 @@ final class ShapeMesher {
         length = cut;
         int high = detail.count() == 0 ? sea : Math.max(sea, detail.maxY());
         int low = detail.count() == 0 ? Integer.MAX_VALUE : detail.minY();
-        FarSurface far = side == TerrainShapes.SIDE && covered.isEmpty() ? new FarSurface(tile, step) : null;
+        // Forests stand as high as the trees nearer by, without a face more.
+        byte[] crowns = palette != null && trees && quality > 0 ? crowns(tile, key, side, step, biomeStep, palette) : null;
+        FarSurface far = side == TerrainShapes.SIDE && covered.isEmpty() ? new FarSurface(tile, step, crowns) : null;
         // Emit opaque ground first and flat water last, so the actual sea floor is present under translucent water.
         for (int pass = 0; pass < 2; pass++) {
             for (int z = 0; z < side; z += step) {
@@ -96,24 +98,19 @@ final class ShapeMesher {
                     int width = Integer.numberOfTrailingZeros(size);
                     int sx = originX + x, sz = originZ + z;
                     short sample = tile.at(sx, sz);
-                    int ax = far == null ? TerrainShapes.height(sample) * 4 : far.quarterHeight(u, v);
-                    int bx = far == null ? TerrainShapes.height(tile.at(sx, sz + step)) * 4 : far.quarterHeight(u, v + span);
-                    int cx = far == null ? TerrainShapes.height(tile.at(sx + step, sz)) * 4 : far.quarterHeight(u + span, v);
-                    int dx = far == null ? TerrainShapes.height(tile.at(sx + step, sz + step)) * 4
-                        : far.quarterHeight(u + span, v + span);
+                    int row = v * (cells + 1) + u, below = row + cells + 1;
+                    int ax = far != null ? far.quarterHeight(u, v) : height(tile, sx, sz, crowns, row);
+                    int bx = far != null ? far.quarterHeight(u, v + span) : height(tile, sx, sz + step, crowns, below);
+                    int cx = far != null ? far.quarterHeight(u + span, v) : height(tile, sx + step, sz, crowns, row + 1);
+                    int dx = far != null ? far.quarterHeight(u + span, v + span)
+                        : height(tile, sx + step, sz + step, crowns, below + 1);
                     int a = ax >> 2, b = bx >> 2, c = cx >> 2, d = dx >> 2;
                     int bottom = Math.min(Math.min(a, b), Math.min(c, d));
                     TerrainBiomes.Land land = null;
                     if (palette != null) {
                         int px = (x + size / 2) / biomeStep, pz = (z + size / 2) / biomeStep;
                         int index = pz * biomeSide + px;
-                        land = palette[index];
-                        if (land == null) {
-                            int tx = px * biomeStep + biomeStep / 2, tz = pz * biomeStep + biomeStep / 2;
-                            int ground = TerrainShapes.height(tile.at(originX + tx, originZ + tz));
-                            palette[index] = land = tile.biomes().lookup().at((key.x() * side + tx) * 16,
-                                Math.max(ground, sea) - 1, (key.z() * side + tz) * 16);
-                        }
+                        land = land(tile, key, side, biomeStep, palette, index);
                     }
                     if (pass == 1) {
                         // Water just below the block top (three quarters up the top water block, in this grid's
@@ -194,6 +191,45 @@ final class ShapeMesher {
         }
         starts[7] = length / 4;
         return new LodMesher.Mesh(Arrays.copyOf(data, length), starts, low, high);
+    }
+
+    private static int height(TerrainShapes.Tile tile, int x, int z, byte[] crowns, int corner) {
+        return 4 * (TerrainShapes.height(tile.at(x, z)) + (crowns == null ? 0 : crowns[corner]));
+    }
+
+    private static TerrainBiomes.Land land(TerrainShapes.Tile tile, VoxelLod.Key key, int side, int biomeStep,
+            TerrainBiomes.Land[] palette, int index) {
+        var land = palette[index];
+        if (land == null) {
+            int biomeSide = side / biomeStep;
+            int tx = index % biomeSide * biomeStep + biomeStep / 2, tz = index / biomeSide * biomeStep + biomeStep / 2;
+            int ground = TerrainShapes.height(tile.at(Math.floorMod(key.x() * side, TerrainShapes.SIDE) + tx,
+                Math.floorMod(key.z() * side, TerrainShapes.SIDE) + tz));
+            palette[index] = land = tile.biomes().lookup().at((key.x() * side + tx) * 16,
+                Math.max(ground, tile.sea()) - 1, (key.z() * side + tz) * 16);
+        }
+        return land;
+    }
+
+    /** How high the forest stands over the ground at each corner of the grid, in blocks. */
+    private static byte[] crowns(TerrainShapes.Tile tile, VoxelLod.Key key, int side, int step, int biomeStep,
+            TerrainBiomes.Land[] palette) {
+        int cells = side / step, biomeSide = side / biomeStep;
+        int originX = Math.floorMod(key.x() * side, TerrainShapes.SIDE), originZ = Math.floorMod(key.z() * side, TerrainShapes.SIDE);
+        var crowns = new byte[(cells + 1) * (cells + 1)];
+        int every = Math.min(biomeSide, Math.max(1, 4 / biomeStep));
+        for (int z = 0; z <= cells; z++) {
+            for (int x = 0; x <= cells; x++) {
+                if (TerrainShapes.height(tile.at(originX + x * step, originZ + z * step)) <= tile.sea()) continue;
+                // Every fourth chunk is enough: asking for each of them would take longer than all the rest.
+                // The ones large patches ask for, too.
+                int px = Math.min(biomeSide / every - 1, x * step / biomeStep / every) * every + every / 2;
+                int pz = Math.min(biomeSide / every - 1, z * step / biomeStep / every) * every + every / 2;
+                var land = land(tile, key, side, biomeStep, palette, pz * biomeSide + px);
+                if (land.ground() != TerrainBiomes.ROCK) crowns[z * (cells + 1) + x] = (byte) land.forest().stand();
+            }
+        }
+        return crowns;
     }
 
     /** Bit 31 of word 1 selects the height-grid layout. Heights are relative to the dimension floor.

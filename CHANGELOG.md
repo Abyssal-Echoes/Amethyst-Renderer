@@ -5,6 +5,13 @@
 - Higher FPS with shader packs that light the land while they draw it: 11 to 19% on a coast with BSL, Complementary
   Reimagined and Unbound, Solas and Spooklementary. They no longer light land that is hidden behind other land. The game
   times both ways of drawing for each pack and takes the quicker one.
+- Distant terrain costs less to draw: land that hills hide is left out in smaller pieces, so are the tops of land above
+  your eyes and the ground under dense trees, and the processor has less to do for each frame.
+- The real chunks around you are ready sooner and slow the game down less while they are made, most of all on processors
+  with slow and fast cores. In Minecraft 26.3 they also leave out the deep underground, which nobody can see.
+- Those real chunks reach 128 chunks out instead of 96 with Detailed distant terrain, and 80 instead of 64 with Balanced.
+  They take more space on the disk: about 12 KB each.
+- Forests on the horizon have height, like the trees nearer by.
 
 ## 0.1.0-alpha.41
 

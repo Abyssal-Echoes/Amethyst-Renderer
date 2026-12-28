@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -22,6 +23,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.server.level.ChunkTrackingView;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -107,6 +109,16 @@ final class VoxelLod implements AutoCloseable {
         /** The solid faces to draw this frame: a first face and a count each. */
         int[] ranges;
         int rangeCount;
+        /** What the ranges depend on, as they were chosen: they stay until any of it changes. */
+        MeshCells rangesOf;
+        long rangesShown;
+        int rangesFaces;
+        int rangesColumn;
+        int rangesRow;
+        int rangesHeight;
+        /** The squares nearer ground hides, according to {@link #behindOf}. */
+        long behind;
+        Outlook behindOf;
         int minY;
         int maxY;
         Skyline.Relief relief;
@@ -646,6 +658,7 @@ final class VoxelLod implements AutoCloseable {
             unit.maxY = mesh.maxY();
             unit.relief = result.relief;
             if (outlook != null) outlook.hidden.remove(unit);
+            unit.behind = 0;
             budget -= bytes;
         }
         // Refill immediately. Waiting for the next plan would cap uploads at 50 units/second.
@@ -811,13 +824,14 @@ final class VoxelLod implements AutoCloseable {
                 show(unit, -1.0F - fade(elapsed), now, view, cameraX, cameraY, cameraZ, minY);
             }
         }
+        refreshTransforms();
     }
 
     private static final ExecutorService LOOKOUT = Executors.newSingleThreadExecutor(runnable ->
         Thread.ofPlatform().name("Amethyst skyline").daemon(true).unstarted(runnable));
     /** The units nearer ground hides from everywhere within {@code reach} of a point, by the {@link MeshCells} it hides. */
     private record Outlook(int generation, double x, double y, double z, double reach,
-            HashMap<Unit, Integer> hidden) {
+            HashMap<Unit, Long> hidden) {
         boolean holds(double toX, double toY, double toZ) {
             double dx = toX - x, dy = toY - y, dz = toZ - z;
             return dx * dx + dy * dy + dz * dz <= reach * reach;
@@ -888,7 +902,7 @@ final class VoxelLod implements AutoCloseable {
             try {
                 // A little more than promised, for the view that sways as the player walks.
                 skyline.begin(atX, atY, atZ, reach + 0.15);
-                var hidden = new HashMap<Unit, Integer>();
+                var hidden = new HashMap<Unit, Long>();
                 skyline.hidden(entries).forEach((key, squares) -> {
                     var unit = byKey.get(key);
                     if (unit != null) hidden.put(unit, squares);
@@ -940,7 +954,11 @@ final class VoxelLod implements AutoCloseable {
         if (unit.buffer == null) {
             return;
         }
-        if (outlookHolds && unit.outgoing == null && outlook.hidden.getOrDefault(unit, 0) == MeshCells.ALL) {
+        if (outlookHolds && unit.behindOf != outlook) {
+            unit.behindOf = outlook;
+            unit.behind = outlook.hidden.getOrDefault(unit, 0L);
+        }
+        if (outlookHolds && unit.outgoing == null && unit.behind == MeshCells.ALL) {
             hiddenUnits++;
             return;
         }
@@ -962,12 +980,10 @@ final class VoxelLod implements AutoCloseable {
         if (x + size > 0) faces |= 16;
         if (x < 0) faces |= 32;
         unit.faces = faces;
-        int behind = outlookHolds && unit.outgoing == null ? outlook.hidden.getOrDefault(unit, 0) : 0;
+        long behind = outlookHolds && unit.outgoing == null ? unit.behind : 0L;
         choose(unit, MeshCells.ALL & ~behind, view, x, cameraY - minY, z, minY);
         unit.fade = fade;
         unit.offset.set((float) x, (float) (minY - cameraY), (float) z);
-        unit.transform = RenderSystem.getDynamicUniforms().writeTransform(drawRotation, drawLight,
-            unit.offset, parameters(unit));
         if (unit.outgoing != null) {
             var old = unit.outgoing;
             old.offset.set(unit.offset);
@@ -978,8 +994,6 @@ final class VoxelLod implements AutoCloseable {
             old.handedOver = unit.handedOver;
             old.groundHandedOver = unit.groundHandedOver;
             old.fade = -1.0F - unit.fade;
-            old.transform = RenderSystem.getDynamicUniforms().writeTransform(drawRotation, drawLight,
-                old.offset, parameters(old));
             visible.add(old);
             debugQuads += old.quads();
         }
@@ -999,10 +1013,15 @@ final class VoxelLod implements AutoCloseable {
      * the ones written before the units were drawn may be gone by the time a shader pack draws them again.
      */
     void refreshTransforms() {
-        for (var unit : visible) {
-            unit.transform = RenderSystem.getDynamicUniforms().writeTransform(drawRotation, drawLight,
-                unit.offset, parameters(unit));
+        // All at once: one by one, each of them maps the buffer again.
+        var transforms = new DynamicGpuData.Transform[visible.size()];
+        for (int i = 0; i < transforms.length; i++) {
+            var unit = visible.get(i);
+            transforms[i] = new DynamicGpuData.Transform(drawRotation, drawLight, unit.offset, parameters(unit));
         }
+        if (transforms.length == 0) return;
+        var slices = RenderSystem.getDynamicUniforms().writeTransforms(transforms);
+        for (int i = 0; i < slices.length; i++) visible.get(i).transform = slices[i];
     }
 
     boolean redrawOpaque(RenderPass pass, GpuBufferSlice projection) {
@@ -1033,7 +1052,7 @@ final class VoxelLod implements AutoCloseable {
     }
 
     /** Works out which of a unit's solid faces to draw this frame, by the squares of it that may be seen. */
-    private static void choose(Unit unit, int shown, HorizonView view, double x, double height, double z,
+    private static void choose(Unit unit, long shown, HorizonView view, double x, double height, double z,
             int floor) {
         if (unit.ranges == null) unit.ranges = new int[MeshCells.ROOM];
         double size = unit.key.size();
@@ -1041,14 +1060,36 @@ final class VoxelLod implements AutoCloseable {
         // Checking the squares of a small mesh would take longer than drawing them.
         if (unit.starts[6] > MeshCells.GAP
                 && !view.holds(x, unit.minY - floor - height, z, x + size, unit.maxY - floor - height, z + size)) {
-            double side = size / MeshCells.SIDE;
-            for (int i = 0; i < MeshCells.COUNT; i++) {
-                if ((shown & 1 << i) == 0 || cells.high[i] < cells.low[i]) continue;
-                double cellX = x + i % MeshCells.SIDE * side, cellZ = z + i / MeshCells.SIDE * side;
-                if (!view.isVisible(cellX, cells.low[i] - height, cellZ, cellX + side, cells.high[i] - height,
-                        cellZ + side)) shown &= ~(1 << i);
+            // By quarters first: most lie wholly in view or out of it.
+            double half = size / 2, square = size / MeshCells.SIDE;
+            double low = unit.minY - floor - height, high = unit.maxY - floor - height;
+            for (int quarter = 0; quarter < 4; quarter++) {
+                int fromX = (quarter & 1) * MeshCells.SIDE / 2, fromZ = (quarter >> 1) * MeshCells.SIDE / 2;
+                double quarterX = x + fromX * square, quarterZ = z + fromZ * square;
+                boolean seen = view.isVisible(quarterX, low, quarterZ, quarterX + half, high, quarterZ + half);
+                if (seen && view.holds(quarterX, low, quarterZ, quarterX + half, high, quarterZ + half)) continue;
+                for (int i = 0; i < MeshCells.COUNT / 4; i++) {
+                    int column = fromX + i % (MeshCells.SIDE / 2), row = fromZ + i / (MeshCells.SIDE / 2);
+                    int cell = row * MeshCells.SIDE + column;
+                    if ((shown & 1L << cell) == 0 || cells.high[cell] < cells.low[cell]) continue;
+                    double cellX = x + column * square, cellZ = z + row * square;
+                    if (!seen || !view.isVisible(cellX, cells.low[cell] - height, cellZ, cellX + square,
+                            cells.high[cell] - height, cellZ + square)) shown &= ~(1L << cell);
+                }
             }
         }
+        double side = size / MeshCells.SIDE;
+        int column = (int) Math.clamp(Math.floor(-x / side), -1.0, MeshCells.SIDE);
+        int row = (int) Math.clamp(Math.floor(-z / side), -1.0, MeshCells.SIDE);
+        int level = (int) Math.floor(height);
+        if (unit.rangesOf == cells && unit.rangesShown == shown && unit.rangesFaces == unit.faces && unit.rangesColumn == column
+                && unit.rangesRow == row && unit.rangesHeight == level) return;
+        unit.rangesOf = cells;
+        unit.rangesShown = shown;
+        unit.rangesFaces = unit.faces;
+        unit.rangesColumn = column;
+        unit.rangesRow = row;
+        unit.rangesHeight = level;
         unit.rangeCount = cells.ranges(x, height, z, size, unit.faces, shown, unit.ranges);
     }
 
@@ -1057,7 +1098,38 @@ final class VoxelLod implements AutoCloseable {
         if (unit.rangeCount == 0) return;
         pass.setUniform("DynamicTransforms", unit.transform);
         pass.setUniform(faces, unit.buffer);
-        for (int i = 0; i < unit.rangeCount; i += 2) drawFaces(pass, unit.ranges[i], unit.ranges[i + 1]);
+        if (unit.rangeCount == 2 || !manyAtOnce()) {
+            for (int i = 0; i < unit.rangeCount; i += 2) drawFaces(pass, unit.ranges[i], unit.ranges[i + 1]);
+            return;
+        }
+        DRAWS.clear();
+        for (int i = 0; i < unit.rangeCount; i += 2) {
+            for (int first = unit.ranges[i], left = unit.ranges[i + 1]; left > 0; first += INDEX_QUADS, left -= INDEX_QUADS) {
+                if (DRAWS.remaining() < 3) drawMany(pass);
+                DRAWS.put(0).put(Math.min(INDEX_QUADS, left) * 6).put(first * 4);
+            }
+        }
+        drawMany(pass);
+    }
+
+    /** First index, index count and first vertex of draws to submit together. Render thread only. */
+    private static final IntBuffer DRAWS = ByteBuffer.allocateDirect(3 * 256 * Integer.BYTES).order(ByteOrder.nativeOrder())
+        .asIntBuffer();
+    private static Boolean manyAtOnce;
+
+    private static boolean manyAtOnce() {
+        if (manyAtOnce == null) {
+            var info = RenderSystem.getDevice().getDeviceInfo();
+            manyAtOnce = info.features().multiDrawDirectInterleaved()
+                && info.limits().maxMultiDrawDirectInterleavedDrawCount() >= DRAWS.capacity() / 3;
+        }
+        return manyAtOnce;
+    }
+
+    private static void drawMany(RenderPass pass) {
+        DRAWS.flip();
+        if (DRAWS.hasRemaining()) pass.multiDrawIndexed(DRAWS, 1, 0, DRAWS.remaining() / 3);
+        DRAWS.clear();
     }
 
     /** See-through faces, farthest units first, so nearer water blends over farther water. */

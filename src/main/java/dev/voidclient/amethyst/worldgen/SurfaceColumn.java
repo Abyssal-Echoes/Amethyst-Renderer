@@ -5,7 +5,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -19,7 +18,7 @@ public final class SurfaceColumn {
     private int x, z, bottom, top, belowBoth;
 
     public static boolean supported(ChunkAccess chunk) {
-        return chunk.getClass() == ProtoChunk.class && chunk.getPersistedStatus() == ChunkStatus.BIOMES
+        return ScratchChunk.plain(chunk) && chunk.getPersistedStatus() == ChunkStatus.BIOMES
             && chunk.hasPrimedHeightmap(Heightmap.Types.OCEAN_FLOOR_WG)
             && chunk.hasPrimedHeightmap(Heightmap.Types.WORLD_SURFACE_WG);
     }
