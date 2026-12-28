@@ -385,6 +385,87 @@ final class PackTranslator {
         + " == 2), float(" + FULLSCREEN_INDEX + " >= 2), 0.0, 1.0)";
     private static final String LIGHTMAP_MATRIX = "mat4(0.00390625, 0.0, 0.0, 0.0, 0.0, 0.00390625, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.03125, 0.03125, 0.0, 1.0)";
 
+    private static final Pattern COLOR_OUTPUT = Pattern.compile("layout\\s*\\(\\s*location\\s*=\\s*\\d+\\s*\\)\\s*out\\s+");
+
+    /**
+     * The same program drawing only its depth: it leaves out the same pixels, but its colors go nowhere, so the driver
+     * drops all work on them. Drawn first, it keeps the full program from lighting faces that nearer ones hide. Null
+     * for programs that also write images or buffers, which would do so twice.
+     */
+    static Program depthOnly(Program program, boolean distant) {
+        if (program.geometry() != null || WaterBlendPipeline.usesStorage(program)
+                || program.fragment().contains("gl_FragDepth")) return null;
+        var fragment = COLOR_OUTPUT.matcher(program.fragment()).replaceAll("");
+        int main = fragment.lastIndexOf("void main() {");
+        if (distant) fragment = fragment.substring(0, main) + "#undef AMETHYST_ALPHA_FAILS\n"
+            + fragment.substring(main).replaceAll("\\bamethystPackMain\\(\\);", "");
+        fragment = define(fragment, "AMETHYST_DEPTH_ONLY");
+        return new Program(define(invariant(program).vertex(), "AMETHYST_DEPTH_ONLY"), fragment,
+            program.samplers(), program.targets(), program.samplerTypes(), program.storageProblem());
+    }
+
+    /** The program with positions that come out the same to the last bit in both of its versions. */
+    static Program invariant(Program program) {
+        // Before anything reads or writes the position, and after the extensions, which come before all code.
+        var vertex = program.vertex();
+        int at = vertex.indexOf('\n') + 1;
+        for (var line = EXTENSION.matcher(vertex); line.find(); ) at = Math.max(at, Math.min(vertex.length(), line.end() + 1));
+        return new Program(vertex.substring(0, at) + "invariant gl_Position;\n" + vertex.substring(at), program.fragment(),
+            program.samplers(), program.targets(), program.samplerTypes(), program.storageProblem(), program.geometry());
+    }
+
+    private static final Pattern ASSIGNED = Pattern.compile(
+        "(?s)([A-Za-z_]\\w*)\\s*(\\.\\s*\\w+)?\\s*([-+*/]?)=(?!=)\\s*(.*)");
+    private static final Pattern NAME = Pattern.compile("(?<![\\w.])[A-Za-z_]\\w*");
+    /** What may take part in placing a vertex that stays where the game has it. */
+    private static final Set<String> PLACING = Set.of("vec3", "vec4", "mat3", "mat4", "amethystModel", "ftransform",
+        "gbufferModelView", "gbufferModelViewInverse", "amethystF_gbufferModelView", "amethystF_gbufferModelViewInverse",
+        "gbufferProjection", "amethystF_gbufferProjection", "dhProjection", "amethystF_dhProjection", "xyz");
+
+    /**
+     * Whether a vertex program certainly puts vertices where the game does, but for a jitter on screen. Then a program of
+     * Amethyst's own, which does nothing else, gives the same depth. Anything it does not know counts as moving them, such
+     * as a curved world, or positions rounded to whole blocks.
+     */
+    static boolean keepsPlaces(String vertex) {
+        int start = vertex.indexOf("void amethystPackMain()");
+        if (start < 0) return false;
+        int at = vertex.indexOf('{', start), depth = 0, end = at;
+        for (; end < vertex.length(); end++) {
+            char c = vertex.charAt(end);
+            if (c == '{') depth++;
+            else if (c == '}' && --depth == 0) break;
+        }
+        var parts = vertex.substring(at + 1, end).split("[;{}]");
+        var followed = new HashSet<>(Set.of("gl_Position"));
+        boolean placed = false;
+        for (int before = 0; before != followed.size(); ) {
+            before = followed.size();
+            for (var part : parts) {
+                var code = part.strip();
+                if (code.startsWith("#")) return false;
+                var match = ASSIGNED.matcher(code);
+                if (!match.find() || !followed.contains(match.group(1))) continue;
+                String members = match.group(2) == null ? "" : match.group(2).replaceAll("[\\s.]", ""), value = match.group(4);
+                if (match.group(1).equals("gl_Position")) placed = true;
+                if (members.equals("xy") && Pattern.compile("(?i)jitter|taa|offset").matcher(value).find()) continue;
+                // Changing a position again is only known to be harmless for the jitter above.
+                if (!match.group(3).isEmpty() || !members.isEmpty() || value.matches("(?s).*\\d\\.?\\d*\\s*[-+].*|.*[-+]\\s*\\d.*")) return false;
+                for (var name = NAME.matcher(value); name.find(); ) if (!PLACING.contains(name.group())) followed.add(name.group());
+            }
+        }
+        // Every name followed must have been given its value here, from places alone.
+        for (var name : followed) {
+            boolean given = false;
+            for (var part : parts) {
+                var match = ASSIGNED.matcher(part.strip());
+                given |= match.find() && match.group(1).equals(name);
+            }
+            if (!given) return false;
+        }
+        return placed;
+    }
+
     /** A translated program pair and what it needs. */
     record Program(String vertex, String fragment, List<String> samplers, int[] targets, Map<String, String> samplerTypes,
             String storageProblem, String geometry) {
@@ -2792,8 +2873,7 @@ final class PackTranslator {
                 }
                 body = body.replaceAll("\\bgl_FragCoord\\b", "amethystFragCoord");
             }
-            if (cutout) out.append(fragment ? LodTexture.CUTOUT_FRAGMENT : LodTexture.CUTOUT_VERTEX);
-            if (!fragment && lodTexture) out.append(LodTexture.VERTEX);
+            if (cutout) out.append(fragment ? LodTexture.FACE : LodTexture.VERTEX);
             if (fragment && lodColor != null) out.append(LodTexture.FRAGMENT).append(LodTexture.DH);
             if (fragment && lodTexture) out.append(LodTexture.FRAGMENT).append(LodTexture.TERRAIN);
             if (overlay && (fragment || geometry)) {
@@ -2844,11 +2924,14 @@ final class PackTranslator {
             }
             out.append(dropDuplicateFunctions(body)).append('\n');
             if (fragment && mode.distant()) out.append(HorizonPipeline.FADE);
-            if (handsOver) {
+            if (handsOver && cutout) {
+                if (fragment) out.append(HorizonPipeline.HAND_OVER);
+            } else if (handsOver) {
                 out.append("layout(location = 43) ").append(fragment ? "in" : "out").append(" vec2 amethystCell;\n");
                 if (fragment) out.append(HorizonPipeline.HAND_OVER);
             }
             out.append("void main() {\n");
+            if (cutout) out.append(fragment ? "    amethystReadFace();\n" : "    amethystHandOnFace();\n");
             if (fragment && mode.distant()) {
                 out.append("#ifdef AMETHYST_FAR\n    amethystFarFade(amethystTextureMat[0][2], amethystTextureMat[0][3], length(amethystPlace()));\n");
                 // Only where there is water: the cells of the height field that reach the shore are cut off half way.
@@ -2870,9 +2953,8 @@ final class PackTranslator {
                 out.append("#ifdef AMETHYST_WATER_OUTSIDE\n    if (").append(near).append(") discard;\n#endif\n");
             }
             if (!fragment && overlay && !geometryFollows) out.append("    amethystEntityColorOut = amethystEntityColor;\n");
-            if (cutout) out.append(fragment ? "    amethystCutout();\n" : "    amethystLodCutout = amethystCutoutOf();\n");
-            if (!fragment && lodTexture) out.append("    amethystLodUV = amethystLodCoordinates();\n");
-            if (!fragment && handsOver) {
+            if (fragment && cutout) out.append("    amethystCutout();\n");
+            if (!fragment && handsOver && !cutout) {
                 out.append("#ifdef AMETHYST_FAR\n    amethystCell = vec2(amethystWaterDepth != 0u ? 1.0 : 0.0, 0.0);\n#else\n")
                     .append("    amethystCell = amethystCellOf(Quad, (amethystLodPosition() - amethystModelOffset).xz);\n#endif\n");
             }

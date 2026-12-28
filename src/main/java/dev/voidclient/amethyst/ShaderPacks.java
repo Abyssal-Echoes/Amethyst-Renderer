@@ -869,7 +869,7 @@ public final class ShaderPacks {
      * drawn once with each.
      */
     private record Pass(String name, RenderPipeline pipeline, CompiledRenderPipeline compiled, int[] targets,
-            List<String> samplers, Map<String, String> types, List<CompiledRenderPipeline> all) {
+            List<String> samplers, Map<String, String> types, List<CompiledRenderPipeline> all, DepthFirst depthFirst) {
         Pass {
             if (compiled == null) all = List.of();
             else if (all.isEmpty()) all = List.of(compiled);
@@ -882,11 +882,15 @@ public final class ShaderPacks {
         }
         Pass(String name, RenderPipeline pipeline, CompiledRenderPipeline compiled, int[] targets, List<String> samplers,
                 Map<String, String> types) {
-            this(name, pipeline, compiled, targets, samplers, types, List.of());
+            this(name, pipeline, compiled, targets, samplers, types, List.of(), null);
         }
 
 
+
     }
+
+    /** A program that draws only the depth of the same pixels, and the full one for after it, which writes none. */
+    private record DepthFirst(CompiledRenderPipeline depth, CompiledRenderPipeline color) {}
 
     /** The {@code texture.<stage>} group a pack program reads its textures from, or null for Amethyst's own. */
     private static String textureGroup(String program) {
@@ -937,6 +941,8 @@ public final class ShaderPacks {
         final ByteBuffer distantDepthData = ByteBuffer.allocateDirect(144).order(ByteOrder.nativeOrder());
         /** Whether {@link #lod} writes the depth of distant terrain itself. */
         boolean ownDistant;
+        /** Whether {@link #lod} is quicker with its depth drawn first. That pays off for packs that light it right away. */
+        private final QuickerWay distantWay;
         CompiledRenderPipeline distantDepthOpaque;
         CompiledRenderPipeline distantDepthClear;
         CompiledRenderPipeline distantDepthFar;
@@ -1231,6 +1237,7 @@ public final class ShaderPacks {
 
         private Renderer(String name, int generation) {
             this.name = name;
+            distantWay = new QuickerWay("Distant terrain with " + name);
             this.loadingStatus = "Loading " + name;
             this.generation = generation;
             this.dimension = dimensionId.toString();
@@ -2106,6 +2113,7 @@ public final class ShaderPacks {
             if (list == null || storage == null) {
                 return;
             }
+            PassTimings.mark(pass + " compute");
             for (var compute : list) {
                 var bound = new HashMap<String, Object[]>();
                 resolveSamplers(compute.pass(), null, null, (sampler, view, filter) -> bound.put(sampler,
@@ -2231,6 +2239,7 @@ public final class ShaderPacks {
                     descriptor.withDepthAttachment(shadowZView, cleared[2] ? OptionalDouble.empty()
                         : OptionalDouble.of(1.0));
                     cleared[2] = true;
+                    PassTimings.mark("shadow " + ((Pass) steps.get(first)[0]).name + (last - first > 1 ? "+" + (last - first - 1) : ""));
                     try (var pass = encoder.createRenderPass(descriptor.build())) {
                         for (int i = first; i < last; i++) {
                             var step = steps.get(i);
@@ -2330,7 +2339,7 @@ public final class ShaderPacks {
             }
             return new Pass(program, pipeline, compiled, targets, translated.samplers(), translated.samplerTypes(),
                 extraPipelines(program, builder, blends, depthState == null ? null : GpuFormat.D32_FLOAT, formats,
-                    masks, otherBlends));
+                    masks, otherBlends), null);
         }
 
         private void buildBlockIds(Map<String, Integer> ids, Map<String, List<PackBlockIds.Rule>> rules,
@@ -2389,6 +2398,7 @@ public final class ShaderPacks {
             if (ids == null) {
                 return;
             }
+            PassTimings.mark(program.name);
             var descriptor = RenderPassDescriptor.builder(() -> "Amethyst " + program.name);
             for (int target : program.targets) {
                 attachWorld(descriptor, target);
@@ -2488,6 +2498,7 @@ public final class ShaderPacks {
 
         /** Draws this frame's translucent terrain with the pack's water program, blended over its buffers. */
         private void renderWater(CommandEncoder encoder, GpuTextureView mainDepth) {
+            PassTimings.mark("water");
             if (terrainTransform == null || terrainProjection == null) {
                 return;
             }
@@ -2518,6 +2529,7 @@ public final class ShaderPacks {
                 if (insideShared) {
                     drawDistantWater(pass, inside);
                 }
+                PassTimings.mark(pass, "near water");
                 for (var compiled : water.all()) {
                     pass.setPipeline(compiled);
                     RenderSystem.bindDefaultUniforms(pass);
@@ -2557,6 +2569,7 @@ public final class ShaderPacks {
             // distant block textures, like the terrain it stands in for.
             albedo = dhPrograms && program != lodWaterInside ? whiteView : LodModels.view();
             albedoSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            PassTimings.mark(pass, program == lodWaterInside ? "distant water inside" : "distant water");
             try {
                 // Farther than any other water, so it goes first.
                 if (program == lodWater && drawsFar()) drawFar(pass, lodWaterFar);
@@ -2622,6 +2635,9 @@ public final class ShaderPacks {
                 PackTranslator.Mode mode, RenderPipeline vanilla) {
             needsFocus |= translated.samplers().contains(PackTranslator.FOCUS_SAMPLER);
             boolean shadowPass = mode.shadow();
+            var depthOnly = mode == PackTranslator.Mode.DH_TERRAIN && distantDepth(mode, translated) && !suffix.endsWith("_far")
+                ? PackTranslator.depthOnly(translated, true) : null;
+            if (depthOnly != null) translated = PackTranslator.invariant(translated);
             var id = Identifier.fromNamespaceAndPath("amethyst_renderer",
                 prefix + program + suffix);
             SOURCES.put(id, new String[] {translated.vertex(), translated.fragment()});
@@ -2735,8 +2751,40 @@ public final class ShaderPacks {
             for (var sampler : translated.samplers()) {
                 wantsShadow |= SHADOW_DEPTH.contains(sampler) || SHADOW_COLOR.contains(sampler);
             }
+            CompiledRenderPipeline afterDepth = null;
+            if (depthOnly != null) {
+                // Writing no depth is what lets the card skip hidden pixels before it shades them: with a discard in the
+                // program, it otherwise waits for the program to know what to write.
+                var usual = pipeline.getDepthStencilState();
+                builder.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false));
+                afterDepth = job.compile(builder.build(), GpuFormat.D32_FLOAT, formats);
+                builder.withDepthStencilState(Optional.of(usual));
+            }
+            var extra = extraPipelines(program, builder, blends, GpuFormat.D32_FLOAT, formats, masks, otherBlends);
+            var depth = afterDepth == null ? null : compileDepthOnly(program + suffix, depthOnly, builder, formats);
             return new Pass(program + suffix, pipeline, compiled, targets, translated.samplers(), translated.samplerTypes(),
-                extraPipelines(program, builder, blends, GpuFormat.D32_FLOAT, formats, masks, otherBlends));
+                extra, depth == null ? null : new DepthFirst(depth, afterDepth));
+        }
+
+        /** The pipeline that draws only a program's depth, in the same render pass; null if it does not compile. */
+        private CompiledRenderPipeline compileDepthOnly(String program, PackTranslator.Program translated,
+                RenderPipeline.Builder builder, GpuFormat[] formats) {
+            if (PackTranslator.keepsPlaces(translated.vertex())) {
+                // Without the pack's own work on each corner. The samplers stay those the pipeline is laid out for.
+                var plain = PackTranslator.depthOnly(PackTranslator.translate("void main() { gl_Position = ftransform(); }\n",
+                    "void main() { }\n", defines(), PackTranslator.Mode.DH_TERRAIN, List.of(), 120), true);
+                translated = new PackTranslator.Program(plain.vertex(), plain.fragment(), translated.samplers(),
+                    translated.targets(), translated.samplerTypes());
+            }
+            var id = Identifier.fromNamespaceAndPath("amethyst_renderer", prefix + program + "_depth");
+            SOURCES.put(id, new String[] {translated.vertex(), translated.fragment()});
+            builder.withLocation(id).withVertexShader(id).withFragmentShader(id)
+                .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true));
+            for (int i = 0; i < formats.length; i++) {
+                builder.withColorTargetState(i, GamePipelines.target(Optional.empty(), formats[i],
+                    ColorTargetState.WRITE_NONE));
+            }
+            return job.compile(builder.build(), GpuFormat.D32_FLOAT, formats);
         }
 
         /** Whether a program for solid distant terrain writes the depth itself, as {@link #drawsDistant} needs. */
@@ -2747,6 +2795,7 @@ public final class ShaderPacks {
 
         /** Draws the sky program behind everything the game drew, into the pack's color buffers. */
         private void renderSky(CommandEncoder encoder, GpuTextureView mainDepth) {
+            PassTimings.mark("sky");
             var descriptor = RenderPassDescriptor.builder(() -> "Amethyst " + sky.name);
             for (int target : sky.targets) {
                 attachWorld(descriptor, target);
@@ -2765,6 +2814,7 @@ public final class ShaderPacks {
         /** Writes the depth packs read for distant terrain, where the game drew it; see DISTANT_DEPTH_SHADER. */
         private void renderDistantDepth(CommandEncoder encoder,
                 GpuTextureView mainDepth, boolean translucent) {
+            PassTimings.mark(translucent ? "distant water depth" : "distant depth");
             if (distantDepthParams == null) {
                 distantDepthOpaque = opaqueDistantDepthPipeline();
                 distantDepthClear = distantDepthPipeline(false);
@@ -2862,12 +2912,24 @@ public final class ShaderPacks {
 
         /** Draws Amethyst's distant terrain with the pack's terrain program, where the game drew it. */
         private void renderDistant(CommandEncoder encoder, GpuTextureView mainDepth) {
+            PassTimings.mark("distant terrain");
             HorizonRenderer.prepareRedraw();
             var descriptor = RenderPassDescriptor.builder(() -> "Amethyst " + lod.name);
             for (int target : lod.targets) {
                 attachWorld(descriptor, target);
             }
             descriptor.withDepthAttachment(mainDepth, OptionalDouble.empty());
+            boolean depthFirst = lod.depthFirst != null && distantWay.beginSecond();
+            if (depthFirst) {
+                try (var pass = encoder.createRenderPass(descriptor.build())) {
+                    pass.setPipeline(lod.depthFirst.depth);
+                    RenderSystem.bindDefaultUniforms(pass);
+                    pass.setUniform(PackTranslator.BLOCK, frame);
+                    bindSamplers(pass, lod, null, null);
+                    HorizonRenderer.redrawOpaque(pass);
+                }
+                PassTimings.mark("distant terrain color");
+            }
             try (var pass = encoder.createRenderPass(descriptor.build())) {
                 // DH meshes supply surface color per vertex. A legacy texture multiply must be neutral.
                 // Sampling the LOD atlas at screen coordinates paints unrelated sprites across the horizon.
@@ -2875,7 +2937,7 @@ public final class ShaderPacks {
                 albedoSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
                 boolean drew = false;
                 for (var compiled : lod.all()) {
-                    pass.setPipeline(compiled);
+                    pass.setPipeline(depthFirst && compiled == lod.compiled ? lod.depthFirst.color : compiled);
                     RenderSystem.bindDefaultUniforms(pass);
                     pass.setUniform(PackTranslator.BLOCK, frame);
                     bindSamplers(pass, lod, null, null);
@@ -2895,10 +2957,12 @@ public final class ShaderPacks {
                 albedo = null;
                 albedoSampler = null;
             }
+            if (lod.depthFirst != null) distantWay.end();
         }
 
         /** Draws the solid and cut-out terrain with the pack's terrain program into its color buffers. */
         private void renderTerrain(CommandEncoder encoder, GpuTextureView mainDepth) {
+            PassTimings.mark("terrain");
             if (terrainTransform == null || terrainProjection == null) {
                 return;
             }
@@ -3043,6 +3107,8 @@ public final class ShaderPacks {
             var device = RenderSystem.getDevice();
             var encoder = device.createCommandEncoder();
             frameData.clear();
+            PassTimings.begin();
+            PassTimings.mark("clear");
             uniforms.write(frameData, camera, levelProjection, width, height);
             frameData.flip();
             encoder.writeToBuffer(frame.slice(), frameData);
@@ -3147,6 +3213,7 @@ public final class ShaderPacks {
             // Iris order: opaque world, the solid hand, the deferred programs, water and see-through things, the
             // see-through hand, then the composite programs. The game draws the hand after the world, so the rest
             // of the frame waits for it.
+            PassTimings.mark("game, hand");
             pending = true;
             pendingPass = 0;
             worldDepthSaved = false;
@@ -3248,8 +3315,10 @@ public final class ShaderPacks {
             }
             run(encoder, finalPass != null ? finalPass : copy, null, null, main.getColorTextureView());
             // Over the finished image, in the world's depth with the hand in it: what the pack has no program for.
+            PassTimings.mark("overlays");
             drawOverlays(encoder, main.getColorTextureView(), worldZ, EntityDraws.OVERLAYS);
             drawOverlays(encoder, main.getColorTextureView(), handZ, EntityDraws.HAND_OVERLAYS);
+            PassTimings.end();
         }
 
         /**
@@ -3315,6 +3384,7 @@ public final class ShaderPacks {
                 // As in Iris, the levels are made from what the program reads, just before it runs.
                 mips.stream().forEach(index -> downsample(encoder, index, read[index]));
             }
+            PassTimings.mark(pass.name);
             var descriptor = RenderPassDescriptor.builder(() -> "Amethyst " + pass.name);
             boolean prepare = pass == this.prepare;
             if (output != null) {
@@ -3359,6 +3429,7 @@ public final class ShaderPacks {
 
         /** Fills every mip level of one copy of a color buffer from its first. */
         private void downsample(CommandEncoder encoder, int index, int copy) {
+            PassTimings.mark("mipmaps " + index);
             var levels = levelViews[index][copy];
             if (levels == null) {
                 return;
@@ -3594,6 +3665,7 @@ public final class ShaderPacks {
             closed = true;
             job.close();
             playerShadow.close();
+            distantWay.close();
             if (storage != null) {
                 storage.close();
                 storage = null;

@@ -181,6 +181,15 @@ class PackDumpTest {
                         }
                         Files.writeString(out.resolve("amethyst_" + entry.getKey() + ".vert"), program.vertex());
                         Files.writeString(out.resolve("amethyst_" + entry.getKey() + ".frag"), program.fragment());
+                        if (entry.getKey().equals("dh_terrain") || entry.getKey().equals("distant")) {
+                            Files.writeString(out.resolve("keeps_" + entry.getKey() + ".txt"),
+                                "" + PackTranslator.keepsPlaces(program.vertex()));
+                            var depth = PackTranslator.depthOnly(program, true);
+                            if (depth != null) {
+                                Files.writeString(out.resolve("amethyst_" + entry.getKey() + "_depth.vert"), depth.vertex());
+                                Files.writeString(out.resolve("amethyst_" + entry.getKey() + "_depth.frag"), depth.fragment());
+                            }
+                        }
                         var far = PackTranslator.far(program);
                         if (far != null) {
                             Files.writeString(out.resolve("amethyst_" + entry.getKey() + "_far.vert"), far.vertex());
