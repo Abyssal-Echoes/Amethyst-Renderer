@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.42
+
+- Higher FPS with shader packs that light the land while they draw it: 11 to 19% on a coast with BSL, Complementary
+  Reimagined and Unbound, Solas and Spooklementary. They no longer light land that is hidden behind other land. The game
+  times both ways of drawing for each pack and takes the quicker one.
+
 ## 0.1.0-alpha.41
 
 - Enchanted items are no longer invisible or see-through with shader packs, in the hand, on the ground and held by mobs.

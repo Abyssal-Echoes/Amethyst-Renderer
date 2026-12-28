@@ -18,7 +18,7 @@ def sourcesVersion = minecraftVersion.tokenize('.').take(2).join('.')
 def testedVersions = ['26.4': ['26.4', '26.4.1']].getOrDefault(sourcesVersion, [minecraftVersion])
         .collect { "\"${it}\"" }.join(', ')
 
-version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.41') + '+' + minecraftVersion
+version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.42') + '+' + minecraftVersion
 
 loom {
     if (minecraftVersion.startsWith('26.4')) {
