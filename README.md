@@ -46,6 +46,7 @@ upscaling libraries and, in 26.3, up to 512 MB of translated shaders. It can be 
 ## More
 
 - [Building, source layout and tests](docs/DEVELOPMENT.md)
+- [Where the native and binary files come from](docs/NATIVE-FILES.md)
 - [Distant terrain from servers](docs/SERVER-SUPPORT.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)

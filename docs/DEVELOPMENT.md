@@ -16,8 +16,9 @@ lists the game versions a jar accepts.
 | `amethyst-server-<version>+<game version>.jar` | the optional part for Fabric servers |
 | `…-dev-tools.jar`, `…-frame-capture.jar` | for testing, see below |
 
-The mod includes the Windows libraries for DLSS, FSR and XeSS. To rebuild the bridge, run
-`tools/build-upscale.bat <sdk folder>`. The script names the SDK versions it needs.
+The mod includes the Windows libraries for DLSS, FSR and XeSS. [Native and binary files](NATIVE-FILES.md) says where each
+one comes from. To rebuild the bridge, run `tools/fetch-sdks.ps1 <sdk folder>` once, then
+`tools/build-upscale.bat <sdk folder>`. Publish the JARs of the Build workflow on GitHub, not ones built on a PC.
 
 `packNatives` compresses the DLLs with XZ and reuses the result across game versions. Amethyst unpacks them on first
 use and checks their SHA-256 hashes before reusing them. For a faster local build, `./gradlew jar -PquickJar` leaves
