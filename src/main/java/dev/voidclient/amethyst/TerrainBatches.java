@@ -24,6 +24,7 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Util;
+import net.minecraft.util.profiling.Profiler;
 import org.joml.Matrix4fc;
 
 /** Builds Vulkan indirect draw lists from the game's baked block geometry. */
@@ -98,7 +99,10 @@ public final class TerrainBatches implements AutoCloseable {
         current = this;
         prepareShadowCasters(dispatcher, area, ShaderPacks.shadowRadius(), now);
         if (!cache.reuse(dispatcher, visible, preserveTranslucencyOrder, fadeMillis, view, now)) {
+            var profiler = Profiler.get();
+            profiler.push("terrainDrawList");
             rebuild(dispatcher, visible, preserveTranslucencyOrder, fadeMillis, view, now);
+            profiler.pop();
         }
         return new DrawIndirect(terrain, draws, largestSharedIndexCount, cache.instances());
     }

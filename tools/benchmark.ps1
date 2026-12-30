@@ -29,6 +29,8 @@ param(
     [switch]$GpuTimings,
     # More Java options, such as -Damethyst.debug.passTimings=true.
     [string[]]$JvmArgs = @(),
+    # Mods to run with, such as the dev tools.
+    [string[]]$ExtraMods = @(),
     [switch]$Screenshot,
     [switch]$Windowed
 )
@@ -61,6 +63,7 @@ $capture = Get-ChildItem $artifacts -Filter '*-frame-capture.jar' |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $capture) { throw 'Run gradlew build to generate the frame capture mod.' }
 Copy-Item -LiteralPath $capture.FullName -Destination $mods
+foreach ($extra in $ExtraMods) { Copy-Item -LiteralPath $extra -Destination $mods }
 if ($Renderer -eq 'Amethyst') {
     $mod = if ($AmethystJar) {
         Get-Item -LiteralPath $AmethystJar

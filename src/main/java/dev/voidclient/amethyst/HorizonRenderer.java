@@ -20,6 +20,7 @@ import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.util.profiling.Profiler;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -517,15 +518,18 @@ public final class HorizonRenderer implements AutoCloseable {
             return;
         }
         long now = System.nanoTime();
+        var profiler = Profiler.get();
         int near = Minecraft.getInstance().options.getEffectiveRenderDistance();
         int far = GraphicsProfiles.horizonDistance();
         try {
             if (now >= nextPlan) {
                 nextPlan = now + PLAN_INTERVAL;
+                profiler.push("distantPlan");
                 var drawn = drawable(current.level);
                 var source = current.level.getChunkSource();
                 lod.plan(current.voxels.store, source::hasChunk, drawn, camera.pos.x, camera.pos.z,
                     near, far, now, current.voxels, current.background.shapes(), view, camera.pos.y);
+                profiler.pop();
             }
             if (now - nextCoverage >= 0) {
                 nextCoverage = now + COVERAGE_INTERVAL;
@@ -535,7 +539,9 @@ public final class HorizonRenderer implements AutoCloseable {
                 covered = coveredNow || covered && !missedCoverage;
                 missedCoverage = !coveredNow;
             }
+            profiler.push("distantUpload");
             lod.upload(current.voxels, now);
+            profiler.pop();
         } catch (RuntimeException exception) {
             LoggerFactory.getLogger("Amethyst Renderer").warn("Could not update distant terrain", exception);
             clear();
@@ -548,7 +554,9 @@ public final class HorizonRenderer implements AutoCloseable {
         boolean allowed = canSeeFar(camera);
         updateFogRelease(allowed && covered, far, now);
         if (allowed) {
+            profiler.push("distantDraw");
             prepareDraw(camera, near, far);
+            profiler.pop();
         }
     }
 

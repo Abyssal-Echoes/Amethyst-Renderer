@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.voidclient.amethyst.devmixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["DevGameRendererMixin", "DevMinecraftMixin"],
+  "client": ["DevGameRendererMixin", "DevMinecraftMixin", "DevSectionLockMixin"],
   "injectors": { "defaultRequire": 1 }
 }
