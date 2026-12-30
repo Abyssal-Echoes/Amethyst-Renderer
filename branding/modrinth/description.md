@@ -84,12 +84,14 @@ Amethyst is made for every Minecraft 26.x version that has Vulkan (26.2 and late
 
 ![performance](https://cdn.modrinth.com/data/cached_images/37513055d6f096e74b70673162709a718dd05562_0.webp)
 
-**Against Sodium.** Amethyst 0.1.0 on Minecraft 26.3, normal render distance (16 chunks), no shader pack or distant terrain, 2560 × 1440. Every number is the median of three runs. The 1% low is the speed of the slowest 1% of frames.
+**Against Sodium.** Minecraft 26.3 at 2560 × 1440, normal render distance (16 chunks), no shader pack or distant terrain. The 1% low is the speed of the slowest 1% of frames. Flying is where new chunks arrive all the time, so that's where stutter shows.
 
 | Renderer | Fixed view FPS | 1% low | Flight FPS | 1% low |
 | --- | ---: | ---: | ---: | ---: |
-| Amethyst 0.1.0 | 1,434 | 774 | 1,576 | 298 |
-| Sodium 0.9.4 | 1,431 | 790 | 1,584 | 366 |
+| Amethyst | 1,434 | 774 | 1,666 | 438 |
+| Sodium 0.9.4 | 1,431 | 790 | 1,639 | 377 |
+
+Fixed view: median of three runs each. Flight, at 32 blocks a second: median of three runs for Amethyst, average of two for Sodium. Both were measured on test builds made shortly before the release.
 
 **With distant terrain.** 16 normal chunks plus a 2048-chunk distant radius on Detailed, standing still at 1600 × 900, no shader pack or upscaling: **1,234 FPS** average, **284 FPS** 1% low.
 
