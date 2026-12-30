@@ -21,9 +21,17 @@ class WaterBlendPipelineTest {
         assertFalse(WaterBlendPipeline.eligible(false, water, mixed));
         assertFalse(WaterBlendPipeline.eligible(true, PackTranslator.Mode.DH_WATER, mixed));
         assertFalse(WaterBlendPipeline.eligible(true, PackTranslator.Mode.TERRAIN, mixed));
-        assertFalse(WaterBlendPipeline.eligible(true, water, List.of(REPLACE, ALPHA)));
+        assertTrue(WaterBlendPipeline.eligible(true, water, List.of(REPLACE, ALPHA)));
         assertFalse(WaterBlendPipeline.eligible(true, water, List.of(ALPHA, ALPHA)));
         assertFalse(WaterBlendPipeline.eligible(true, water, List.of(ALPHA, REPLACE, Optional.of(BlendFunction.ADDITIVE))));
+    }
+
+    @Test void choosesTheColorAccumulatorRegardlessOfAttachmentOrder() {
+        var water = PackTranslator.Mode.WATER;
+        assertEquals(ALPHA, WaterBlendPipeline.layeredBlend(water, List.of(REPLACE, ALPHA)));
+        assertEquals(ALPHA, WaterBlendPipeline.layeredBlend(water, List.of(ALPHA, REPLACE, ALPHA)));
+        assertEquals(REPLACE, WaterBlendPipeline.layeredBlend(water, List.of(REPLACE, REPLACE)));
+        assertEquals(REPLACE, WaterBlendPipeline.layeredBlend(water, List.of(ALPHA, REPLACE, Optional.of(BlendFunction.ADDITIVE))));
     }
 
     @Test void leavesStorageProgramsOnTheOriginalPath() {

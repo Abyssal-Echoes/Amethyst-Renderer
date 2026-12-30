@@ -153,7 +153,7 @@ public final class GamePipelines {
             // Outlines are partly see-through; opaque lines blend the same.
             case LINES -> RenderPipelines.lines(new RenderPipelines.LinesParameters(LineRenderPipelineVariant.TRANSLUCENT,
                 null));
-            case TRANSLUCENT -> entity(EntityRenderPipelineVariant.TRANSLUCENT);
+            case TRANSLUCENT, COPLANAR_MARKING -> entity(EntityRenderPipelineVariant.TRANSLUCENT);
             default -> entity(EntityRenderPipelineVariant.SOLID);
         };
     }
@@ -181,6 +181,24 @@ public final class GamePipelines {
             case "pipeline/lines_solid" -> "pipeline/lines";
             default -> path;
         };
+    }
+
+    /** The ordinary pipeline identifies the model/material even while vanilla uses an OIT pass. */
+    static RenderPipeline base(PreparedRenderType type) {
+        return type.pipelineProvider().apply(null);
+    }
+
+    static EntityDraws.OitDraw oitDraw(PreparedRenderType type, RenderPipeline pipeline) {
+        var provider = type.pipelineProvider();
+        if (pipeline == provider.apply(null)) return EntityDraws.OitDraw.NONE;
+        if (pipeline == provider.apply(net.minecraft.client.renderer.oit.OitStage.ACCUMULATE)) {
+            return EntityDraws.OitDraw.COLOR;
+        }
+        if (pipeline == provider.apply(net.minecraft.client.renderer.oit.OitStage.DEPTH_BOUNDS)
+                || pipeline == provider.apply(net.minecraft.client.renderer.oit.OitStage.TRANSMITTANCE)) {
+            return EntityDraws.OitDraw.PREPARATION;
+        }
+        return EntityDraws.OitDraw.NONE;
     }
 
     /** Whether a render type draws with this pipeline into the game's own image, not into its blending passes. */

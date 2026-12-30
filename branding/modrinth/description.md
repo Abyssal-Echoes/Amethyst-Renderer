@@ -6,12 +6,12 @@ Amethyst Renderer is one mod that does the job of six:
 - **Iris**: runs Iris and OptiFine shader packs
 - **Distant Horizons or Voxy**: distant terrain, up to the whole world
 - **Chunky**: no pre-generating needed to see far
-- **C2ME**: new chunks generate on all your CPU cores
+- **C2ME**: new chunks generate on several CPU cores
 - **An upscaling mod**: DLSS, FSR and XeSS with frame generation
 
 Because it's all one renderer, the parts work together. Any Iris or OptiFine shader pack also draws the distant terrain, so you don't need a pack with Distant Horizons or Voxy support. Upscaling and frame generation work with shader packs too, which is where you need the extra FPS most.
 
-It's still in alpha. Things change often and can break, so back up your worlds first.
+This is the first release, 0.1.0. It has only been tested on NVIDIA graphics cards so far. AMD and Intel cards have not been tried yet. Back up your worlds first, and please report what looks wrong.
 
 ![features](https://cdn.modrinth.com/data/cached_images/d5f27d4f2db53d75bfd056ca5a28587723ca0ac5_0.webp)
 
@@ -19,7 +19,7 @@ It's still in alpha. Things change often and can break, so back up your worlds f
 - **Detailed distant terrain** up to 2048 chunks, and the shape of the land beyond, out to the world border
 - **Real chunks before you get there**: villages, ravines and trees around you show where they will be
 - **Fast generation**: a 2048-chunk radius is ready in about 5 seconds in singleplayer
-- **Faster new chunks**: worlds generate about twice as fast in our tests, using all CPU cores
+- **Faster new chunks**: worlds generate about twice as fast in our tests, using several CPU cores
 - **Shader packs** like Complementary, BSL and Photon, with distant terrain in every pack
 - **Instant shader switching**: packs load in the background, and switching back to a recent one takes no time at all
 - **F8 shader menu**, with a key of your own for each pack
@@ -32,7 +32,7 @@ Turn it on in Video Settings → Terrain and pick a distance, from 16 chunks to 
 
 You don't have to pre-generate anything. Chunks you've explored come from your save, and the rest is estimated from the world generator. On our test PC a 2048-chunk radius was ready in about 5 seconds (2.6 while paused) and used under 4 MiB of disk. The Generation page shows the progress and can pre-generate the whole radius in one go.
 
-Around you, up to 128 chunks out, you see the real chunks before the game generates them. Nothing is written to your save. Farther out, trees are a preview with their own switch. Dimensions with a ceiling, like the Nether, don't get distant terrain.
+Around you, you see the real chunks before the game generates them: up to 128 chunks out with Detailed, 80 with Balanced and 32 with Fast. Nothing is written to your save. Farther out, trees are a preview with their own switch. Dimensions with a ceiling, like the Nether, don't get distant terrain.
 
 ![shaders](https://cdn.modrinth.com/data/cached_images/13e99e576aace09b9d9542d82d28b3f8e10bcaf8_0.webp)
 
@@ -40,6 +40,7 @@ Put Iris or OptiFine packs in your `shaderpacks` folder and pick one in Video Se
 
 - Packs draw the distant terrain with their own lighting, water and fog. No Distant Horizons or Voxy version of the pack is needed.
 - The current pack keeps running while the next one compiles, so even Photon won't freeze the game. Switching back to a pack you used recently is instant.
+- On Minecraft 26.3, translated shaders are kept on disk, so a pack you used before has less to prepare after a restart.
 - In the F8 menu, click Bind next to a pack and press a key. Off can have a key too.
 - Pack settings and `block.properties` work, so leaves, plants, water and light sources look the way the pack intends.
 - Amethyst comes with its own pack, Amethyst Lumen, with soft shadows, ambient occlusion, light shafts and bloom.
@@ -75,14 +76,14 @@ Amethyst is made for every Minecraft 26.x version that has Vulkan (26.2 and late
 
 ![performance](https://cdn.modrinth.com/data/cached_images/37513055d6f096e74b70673162709a718dd05562_0.webp)
 
-**Against Sodium.** Normal render distance (16 chunks), no shader pack or distant terrain, 2560 × 1440. Flight is the median of three runs.
+**Against Sodium.** Amethyst 0.1.0 on Minecraft 26.3, normal render distance (16 chunks), no shader pack or distant terrain, 2560 × 1440. Every number is the median of three runs. The 1% low is the speed of the slowest 1% of frames.
 
-| Renderer | Fixed view FPS | Flight FPS |
-| --- | ---: | ---: |
-| Amethyst | 1,430 | 1,691 |
-| Sodium 0.9.3 | 1,418 | 1,636 |
+| Renderer | Fixed view FPS | 1% low | Flight FPS | 1% low |
+| --- | ---: | ---: | ---: | ---: |
+| Amethyst 0.1.0 | 1,434 | 774 | 1,576 | 298 |
+| Sodium 0.9.4 | 1,431 | 790 | 1,584 | 366 |
 
-**With distant terrain.** 16 normal chunks plus a 2048-chunk distant radius on Detailed, standing still at 1600 × 900, no shader pack or upscaling: **829 FPS** average, **494 FPS** 1% low.
+**With distant terrain.** 16 normal chunks plus a 2048-chunk distant radius on Detailed, standing still at 1600 × 900, no shader pack or upscaling: **1,234 FPS** average, **284 FPS** 1% low.
 
 All measured on an i5-14600KF and RTX 5070. Your numbers will depend on your hardware and world.
 
@@ -90,7 +91,8 @@ All measured on an i5-14600KF and RTX 5070. Your numbers will depend on your har
 
 - Replaces Sodium, Iris, Distant Horizons, Voxy and C2ME, so it can't run alongside them.
 - Tested with Fabric API, Lithium, FerriteCore, ModernFix, ImmediatelyFast and EntityCulling.
-- Works on any server, since it only changes the client. Generation is singleplayer only; on servers, distant terrain shows the chunks the server has sent you.
+- Works on any server. Distant terrain there shows the chunks the server has sent you. If a Fabric server has the optional `amethyst-server` JAR, it also sends the rest of the land it has saved, and its operators can make land in advance with `/amethyst pregen`.
+- Tested on NVIDIA only so far.
 - Resource packs work.
 - Vulkan only.
 
@@ -106,10 +108,10 @@ No. Every Iris or OptiFine pack draws Amethyst's distant terrain.
 You need Windows x64 and a GPU and driver that support the upscaler you picked. The Upscaling page shows what's running.
 
 **Where are my settings?**
-In `config/amethyst-renderer.json`. Distant terrain is cached in `config/amethyst-terrain`, which you can delete at any time.
+In `config/amethyst-renderer.json`. Distant terrain is cached in `config/amethyst-terrain`, which you can delete at any time. The `amethyst` folder holds the upscaling libraries and translated shaders (up to 512 MB); delete it only while the game is closed.
 
 **Do I need Chunky?**
-No. Singleplayer worlds generate the distant landscape on their own.
+No. Singleplayer worlds make the distant landscape on their own. Servers can use the `amethyst-server` JAR.
 
 ---
 

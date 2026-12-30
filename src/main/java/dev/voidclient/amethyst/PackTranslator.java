@@ -218,7 +218,7 @@ final class PackTranslator {
 
     /** How much of the game's corner shading a program asks for, or {@code before} when it does not say. */
     static float occlusionLevel(String source, float before) {
-        var match = source == null ? null : OCCLUSION.matcher(source);
+        var match = source == null || ShaderPack.FAST_SOURCE && !source.contains("ambientOcclusionLevel") ? null : OCCLUSION.matcher(source);
         return match != null && match.find() ? Math.clamp(Float.parseFloat(match.group(1)), 0.0F, 1.0F) : before;
     }
 
@@ -542,8 +542,12 @@ final class PackTranslator {
     private static final Pattern IMAGE_DECLARATION = Pattern.compile("(?m)^[ \\t]*((?:(?:layout\\s*\\([^)]*\\)"
         + "|coherent|volatile|restrict|readonly|writeonly|uniform|highp|mediump|lowp)\\s*)+)\\b([iu]?image(?:1D|2D|3D"
         + "|1DArray|2DArray|Cube|CubeArray|2DRect|Buffer))\\s+(\\w+(?:\\s*,\\s*\\w+)*)\\s*;");
+    // PackPreprocessor preserves active GLSL macros. A qualifier like SSBO_QUALIFIER can expand to readonly or
+    // writeonly, or to nothing: keep its token for the GLSL compiler. Only a layout followed by the actual buffer
+    // block keyword/name/open brace needs this remap. Consume comments first without rewriting their contents.
     private static final Pattern STORAGE_BUFFER = Pattern.compile(
-        "layout\\s*\\(([^)]*)\\)\\s*((?:(?:readonly|writeonly|coherent|volatile|restrict)\\s+)*)buffer\\s+(\\w+)");
+        "//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/|\\blayout\\s*\\(([^)]*)\\)\\s*((?:[A-Za-z_]\\w*\\s+)*)"
+            + "\\bbuffer\\s+([A-Za-z_]\\w*)(?=\\s*\\{)");
     private static final Pattern LAYOUT = Pattern.compile("layout\\s*\\(([^)]*)\\)");
 
     /** The set 1 binding of an image a program declares, or -1 when Amethyst has no such image. */
@@ -567,7 +571,7 @@ final class PackTranslator {
      * memory qualifiers. Problems, such as an image the pack never declared in shaders.properties, go in {@code problems}.
      */
     static String storageDeclarations(String source, List<String> problems) {
-        source = IMAGE_DECLARATION.matcher(source).replaceAll(match -> {
+        if (source.contains("image")) source = IMAGE_DECLARATION.matcher(source).replaceAll(match -> {
             String qualifiers = match.group(1);
             String type = match.group(2);
             if (!qualifiers.contains("uniform")) {
@@ -599,7 +603,8 @@ final class PackTranslator {
             }
             return Matcher.quoteReplacement(declarations.toString());
         });
-        source = STORAGE_BUFFER.matcher(source).replaceAll(match -> {
+        if (source.contains("buffer") && source.contains("layout")) source = STORAGE_BUFFER.matcher(source).replaceAll(match -> {
+            if (match.group(1) == null) return Matcher.quoteReplacement(match.group(0)); // comment
             int binding = 0;
             var layout = new StringBuilder();
             for (String argument : match.group(1).split(",")) {
@@ -1056,7 +1061,7 @@ final class PackTranslator {
     static String declareCoreNames(String source) {
         var missing = new StringBuilder();
         for (var name : CORE_NAMES) {
-            if (Pattern.compile("\\b" + name[2] + "\\b").matcher(source).find()
+            if (source.contains(name[2]) && Pattern.compile("\\b" + name[2] + "\\b").matcher(source).find()
                     && !Pattern.compile("\\b(in|attribute|uniform)\\s+(highp\\s+|mediump\\s+|lowp\\s+)?\\w+\\s+"
                         + name[2] + "\\b").matcher(source).find()) {
                 missing.append(name[0]).append(' ').append(name[1]).append(' ').append(name[2]).append(";\n");
@@ -1138,6 +1143,11 @@ final class PackTranslator {
 
     /** Translates a program with a geometry program between its vertex and fragment programs, or without (null). */
     static Program translate(String vertex, String geometry, String fragment, String defines, Mode mode,
+            List<Custom> customs, int version) {
+        return PackTranslationCache.translate(vertex, geometry, fragment, defines, mode, customs, version);
+    }
+
+    static Program translateUncached(String vertex, String geometry, String fragment, String defines, Mode mode,
             List<Custom> customs, int version) {
         if (vertex == null) {
             vertex = mode == Mode.TERRAIN || mode.entityVertices()
@@ -1968,6 +1978,11 @@ final class PackTranslator {
         }
     }
 
+    /** Java regex semantics, with a cheap required literal check before the expensive match. */
+    private static String replaceRequired(String text, String literal, String regex, String replacement) {
+        return text.contains(literal) ? text.replaceAll(regex, replacement) : text;
+    }
+
     /** One stage's source and what it declares. */
     private static final class Stage {
         final boolean fragment;
@@ -2012,12 +2027,12 @@ final class PackTranslator {
                     && Pattern.compile("\\b(?:const\\s+float|define)\\s+LineWidth\\b").matcher(source).find()) {
                 source = source.replaceAll("\\bLineWidth\\b", "amethystPackLineWidth");
             }
-            if (TEXTURE_SAMPLER.matcher(source).find()) {
+            if (source.contains("texture") && TEXTURE_SAMPLER.matcher(source).find()) {
                 // "texture" is a function in modern GLSL, so the old sampler name moves to Iris's newer one.
                 source = source.replaceAll("\\btexture\\b(?!\\s*\\()", "gtexture");
             }
             // "sampler" is a type in Vulkan GLSL, but some packs name parameters that way.
-            source = source.replaceAll("\\bsampler\\b", "amethystSamplerArg");
+            if (source.contains("sampler")) source = source.replaceAll("\\bsampler\\b", "amethystSamplerArg");
             source = storageDeclarations(source, storageProblems);
             // Shadow samplers are plain samplers here, so their lookups compare depth by hand.
             var shadowNames = new HashSet<String>();
@@ -2070,7 +2085,7 @@ final class PackTranslator {
             uniforms.appendTail(kept);
             source = kept.toString();
             // "varying vec2 a, b;" becomes one declaration per name.
-            source = MULTI_VARYING.matcher(source).replaceAll(match -> {
+            if (source.contains(",")) source = MULTI_VARYING.matcher(source).replaceAll(match -> {
                 var out = new StringBuilder();
                 for (String name : match.group(2).split(",")) {
                     out.append(match.group(1)).append(' ').append(name.trim()).append(";\n");
@@ -2299,25 +2314,25 @@ final class PackTranslator {
             });
             var mapped = new TreeSet<String>(frameNames);
             mapped.addAll(customNames);
-            if (!mapped.isEmpty()) {
+            if (!mapped.isEmpty() && body.contains("define")) {
                 body = REDEFINE.matcher(body).replaceAll(match -> mapped.contains(match.group(2))
                     ? Matcher.quoteReplacement(match.group(1) + "#undef " + match.group(2) + "\n" + match.group(0))
                     : Matcher.quoteReplacement(match.group(0)));
             }
-            body = NON_CONSTANT_CONST.matcher(body).replaceAll("$1");
+            if (body.contains("const")) body = NON_CONSTANT_CONST.matcher(body).replaceAll("$1");
             body = body.replace("gl_Fog.color", "vec4(amethystF_fogColor, 1.0)").replace("gl_Fog.start", "amethystF_fogStart")
                 .replace("gl_Fog.end", "amethystF_fogEnd").replace("gl_Fog.density", "amethystF_fogDensity")
                 .replace("gl_Fog.scale", "(1.0 / max(amethystF_fogEnd - amethystF_fogStart, 0.001))");
             String view = viewMatrix();
             String projection = projectionMatrix();
-            body = body.replaceAll("\\bgl_ModelViewProjectionMatrix\\b", "(" + projection + " * " + view + ")")
-                .replaceAll("\\bgl_ModelViewMatrixInverse\\b", view + "Inverse")
-                .replaceAll("\\bgl_ModelViewMatrix\\b", view)
-                .replaceAll("\\bgl_ProjectionMatrixInverse\\b", projection + "Inverse")
-                .replaceAll("\\bgl_ProjectionMatrix\\b", projection)
-                .replaceAll("\\bgl_NormalMatrix\\b", "mat3(" + view + ")")
-                .replaceAll("gl_TextureMatrix\\s*\\[\\s*1\\s*\\]", LIGHTMAP_MATRIX)
-                .replaceAll("gl_TextureMatrix\\s*\\[\\s*\\d\\s*\\]", "mat4(1.0)");
+            body = replaceRequired(body, "gl_ModelViewProjectionMatrix", "\\bgl_ModelViewProjectionMatrix\\b", "(" + projection + " * " + view + ")");
+            body = replaceRequired(body, "gl_ModelViewMatrixInverse", "\\bgl_ModelViewMatrixInverse\\b", view + "Inverse");
+            body = replaceRequired(body, "gl_ModelViewMatrix", "\\bgl_ModelViewMatrix\\b", view);
+            body = replaceRequired(body, "gl_ProjectionMatrixInverse", "\\bgl_ProjectionMatrixInverse\\b", projection + "Inverse");
+            body = replaceRequired(body, "gl_ProjectionMatrix", "\\bgl_ProjectionMatrix\\b", projection);
+            body = replaceRequired(body, "gl_NormalMatrix", "\\bgl_NormalMatrix\\b", "mat3(" + view + ")");
+            body = replaceRequired(body, "gl_TextureMatrix", "gl_TextureMatrix\\s*\\[\\s*1\\s*\\]", LIGHTMAP_MATRIX);
+            body = replaceRequired(body, "gl_TextureMatrix", "gl_TextureMatrix\\s*\\[\\s*\\d\\s*\\]", "mat4(1.0)");
             body = EMIT_VERTEX.matcher(body).replaceAll("amethystEmit()");
             String mainCall = MAIN.matcher(body).find() ? "    amethystPackMain();\n" : "";
             body = MAIN.matcher(body).replaceFirst("void amethystPackMain()");
@@ -2393,13 +2408,13 @@ final class PackTranslator {
             // something else (photon does in the End); our macro of the same name steps aside first.
             var mapped = new TreeSet<String>(frameNames);
             mapped.addAll(customNames);
-            if (!mapped.isEmpty()) {
+            if (!mapped.isEmpty() && body.contains("define")) {
                 body = REDEFINE.matcher(body).replaceAll(match -> mapped.contains(match.group(2))
                     ? Matcher.quoteReplacement(match.group(1) + "#undef " + match.group(2) + "\n" + match.group(0))
                     : Matcher.quoteReplacement(match.group(0)));
             }
             // OpenGL drivers accept these in constant initializers; the GLSL rules and Vulkan do not.
-            body = NON_CONSTANT_CONST.matcher(body).replaceAll("$1");
+            if (body.contains("const")) body = NON_CONSTANT_CONST.matcher(body).replaceAll("$1");
             if (!fragment && mode.gameVertices()) {
                 // The game's vertex inputs take these names; a pack's own variables of the same name step aside.
                 body = VANILLA_INPUTS.matcher(body).replaceAll("amethystP_$1");
@@ -2437,9 +2452,6 @@ final class PackTranslator {
                     if (!output[1].contains("[")) {
                         zeroed.add(output[1] + " = " + output[0] + "(0);");
                     }
-                    if (location == 0 && output[0].equals("vec4")) {
-                        discard = output[1];
-                    }
                 }
                 var used = new TreeSet<Integer>();
                 var frag = FRAG_DATA.matcher(body);
@@ -2456,14 +2468,16 @@ final class PackTranslator {
                         .append(index).append(";\n");
                     zeroed.add("amethystFragData" + index + " = vec4(0.0);");
                 }
+                // Only legacy gl_FragColor / gl_FragData[0] receive the fixed-function alpha test.
+                // A named fragment output may store packed light in .a, not coverage.
                 if (used.contains(0)) {
                     discard = "amethystFragData0";
                 }
                 if (frontColor && mode.world()) {
                     out.append("layout(location = 31) in vec4 amethystFrontColor;\n");
-                    body = body.replaceAll("\\bgl_Color\\b", "amethystFrontColor");
+                    body = replaceRequired(body, "gl_Color", "\\bgl_Color\\b", "amethystFrontColor");
                 } else {
-                    body = body.replaceAll("\\bgl_Color\\b", "vec4(1.0)");
+                    body = replaceRequired(body, "gl_Color", "\\bgl_Color\\b", "vec4(1.0)");
                 }
             } else if (mode == Mode.SKY) {
                 out.append("""
@@ -2811,24 +2825,24 @@ final class PackTranslator {
                 String vertex = "vec4(amethystModel, 1.0)";
                 String view = viewMatrix();
                 String projection = projectionMatrix();
-                body = body.replace("ftransform()", "(" + projection + " * (" + view + " * " + vertex + "))")
-                    .replaceAll("\\bgl_ModelViewProjectionMatrix\\b", "(" + projection + " * " + view + ")")
-                    .replaceAll("\\bgl_ModelViewMatrixInverse\\b", view + "Inverse")
-                    .replaceAll("\\bgl_ModelViewMatrix\\b", view)
-                    .replaceAll("\\bgl_ProjectionMatrixInverse\\b", projection + "Inverse")
-                    .replaceAll("\\bgl_ProjectionMatrix\\b", projection)
-                    .replaceAll("\\bgl_NormalMatrix\\b", "mat3(" + view + ")")
+                body = body.replace("ftransform()", "(" + projection + " * (" + view + " * " + vertex + "))");
+                body = replaceRequired(body, "gl_ModelViewProjectionMatrix", "\\bgl_ModelViewProjectionMatrix\\b", "(" + projection + " * " + view + ")");
+                body = replaceRequired(body, "gl_ModelViewMatrixInverse", "\\bgl_ModelViewMatrixInverse\\b", view + "Inverse");
+                body = replaceRequired(body, "gl_ModelViewMatrix", "\\bgl_ModelViewMatrix\\b", view);
+                body = replaceRequired(body, "gl_ProjectionMatrixInverse", "\\bgl_ProjectionMatrixInverse\\b", projection + "Inverse");
+                body = replaceRequired(body, "gl_ProjectionMatrix", "\\bgl_ProjectionMatrix\\b", projection);
+                body = replaceRequired(body, "gl_NormalMatrix", "\\bgl_NormalMatrix\\b", "mat3(" + view + ")");
                     // Distant Horizons gives dh programs light already scaled to 0..1, as (level + 0.5) / 16, with
                     // no lightmap matrix: Bliss reads it raw, Complementary through the matrix.
-                    .replaceAll("gl_TextureMatrix\\s*\\[\\s*1\\s*\\]", dh ? "mat4(1.0)" : LIGHTMAP_MATRIX)
-                    .replaceAll("gl_TextureMatrix\\s*\\[\\s*\\d\\s*\\]", "mat4(1.0)")
-                    .replaceAll("\\bgl_MultiTexCoord0\\b", "vec4(" + uv() + ", 0.0, 1.0)")
-                    .replaceAll("\\bgl_MultiTexCoord[12]\\b", dh ? "vec4((vec2(UV2) + 8.0) / 256.0, 0.0, 1.0)"
-                        : "vec4(vec2(UV2), 0.0, 1.0)")
-                    .replaceAll("\\bgl_MultiTexCoord\\d\\b", "vec4(0.0, 0.0, 0.0, 1.0)")
-                    .replaceAll("\\bgl_Vertex\\b", vertex)
-                    .replaceAll("\\bgl_Normal\\b", "amethystNormal")
-                    .replaceAll("\\bgl_Color\\b", "amethystColor");
+                body = replaceRequired(body, "gl_TextureMatrix", "gl_TextureMatrix\\s*\\[\\s*1\\s*\\]", dh ? "mat4(1.0)" : LIGHTMAP_MATRIX);
+                body = replaceRequired(body, "gl_TextureMatrix", "gl_TextureMatrix\\s*\\[\\s*\\d\\s*\\]", "mat4(1.0)");
+                body = replaceRequired(body, "gl_MultiTexCoord0", "\\bgl_MultiTexCoord0\\b", "vec4(" + uv() + ", 0.0, 1.0)");
+                body = replaceRequired(body, "gl_MultiTexCoord", "\\bgl_MultiTexCoord[12]\\b", dh ? "vec4((vec2(UV2) + 8.0) / 256.0, 0.0, 1.0)"
+                        : "vec4(vec2(UV2), 0.0, 1.0)");
+                body = replaceRequired(body, "gl_MultiTexCoord", "\\bgl_MultiTexCoord\\d\\b", "vec4(0.0, 0.0, 0.0, 1.0)");
+                body = replaceRequired(body, "gl_Vertex", "\\bgl_Vertex\\b", vertex);
+                body = replaceRequired(body, "gl_Normal", "\\bgl_Normal\\b", "amethystNormal");
+                body = replaceRequired(body, "gl_Color", "\\bgl_Color\\b", "amethystColor");
             } else if (!fragment) {
                 if (body.contains("gl_FrontColor")) {
                     out.append("layout(location = 31) out vec4 amethystFrontColor;\n");
@@ -2837,16 +2851,16 @@ final class PackTranslator {
                 String uv = FULLSCREEN_UV;
                 // Packs that place their own quad from the vertex number see Iris's numbers.
                 out.append("#undef gl_VertexID\n#define gl_VertexID ").append(FULLSCREEN_INDEX).append('\n');
-                body = body.replace("ftransform()", "(amethystOrtho * " + uv + ")")
-                    .replaceAll("\\bgl_ModelViewProjectionMatrix\\b", "amethystOrtho")
-                    .replaceAll("\\bgl_ProjectionMatrix\\b", "amethystOrtho")
-                    .replaceAll("\\bgl_ModelViewMatrix\\b", "mat4(1.0)")
-                    .replaceAll("gl_TextureMatrix\\s*\\[\\s*\\d\\s*\\]", "mat4(1.0)")
-                    .replaceAll("\\bgl_MultiTexCoord\\d\\b", uv)
-                    .replaceAll("\\bgl_Vertex\\b", uv)
-                    .replaceAll("\\bgl_Normal\\b", "vec3(0.0, 0.0, 1.0)")
-                    .replaceAll("\\bgl_NormalMatrix\\b", "mat3(1.0)")
-                    .replaceAll("\\bgl_Color\\b", "vec4(1.0)");
+                body = body.replace("ftransform()", "(amethystOrtho * " + uv + ")");
+                body = replaceRequired(body, "gl_ModelViewProjectionMatrix", "\\bgl_ModelViewProjectionMatrix\\b", "amethystOrtho");
+                body = replaceRequired(body, "gl_ProjectionMatrix", "\\bgl_ProjectionMatrix\\b", "amethystOrtho");
+                body = replaceRequired(body, "gl_ModelViewMatrix", "\\bgl_ModelViewMatrix\\b", "mat4(1.0)");
+                body = replaceRequired(body, "gl_TextureMatrix", "gl_TextureMatrix\\s*\\[\\s*\\d\\s*\\]", "mat4(1.0)");
+                body = replaceRequired(body, "gl_MultiTexCoord", "\\bgl_MultiTexCoord\\d\\b", uv);
+                body = replaceRequired(body, "gl_Vertex", "\\bgl_Vertex\\b", uv);
+                body = replaceRequired(body, "gl_Normal", "\\bgl_Normal\\b", "vec3(0.0, 0.0, 1.0)");
+                body = replaceRequired(body, "gl_NormalMatrix", "\\bgl_NormalMatrix\\b", "mat3(1.0)");
+                body = replaceRequired(body, "gl_Color", "\\bgl_Color\\b", "vec4(1.0)");
             }
             boolean packDepth = mode.world() && !mode.shadow();
             if (!fragment && geometryFollows && mode.gameVertices() && !mode.shadow()) {
@@ -2871,7 +2885,7 @@ final class PackTranslator {
                     out.append("#define amethystFragCoord vec4(gl_FragCoord.xy, "
                         + "amethystPackDepth.x / amethystPackDepth.y * 0.5 + 0.5, gl_FragCoord.w)\n");
                 }
-                body = body.replaceAll("\\bgl_FragCoord\\b", "amethystFragCoord");
+                body = replaceRequired(body, "gl_FragCoord", "\\bgl_FragCoord\\b", "amethystFragCoord");
             }
             if (cutout) out.append(fragment ? LodTexture.FACE : LodTexture.VERTEX);
             if (fragment && lodColor != null) out.append(LodTexture.FRAGMENT).append(LodTexture.DH);

@@ -6,6 +6,11 @@
   "description": "Vulkan terrain rendering, distant landscapes, shader packs and built-in upscaling for Minecraft 26.x.",
   "authors": ["Abyssal Echoes"],
   "contributors": ["Armazi", "Neverite"],
+  "contact": {
+    "homepage": "https://github.com/Abyssal-Echoes/Amethyst-Renderer",
+    "sources": "https://github.com/Abyssal-Echoes/Amethyst-Renderer",
+    "issues": "https://github.com/Abyssal-Echoes/Amethyst-Renderer/issues"
+  },
   "license": "LGPL-3.0-only",
   "icon": "amethyst/menu-crystal.png",
   "environment": "client",

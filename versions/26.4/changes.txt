@@ -108,6 +108,20 @@ file main/java/dev/voidclient/amethyst/mixin/ChunkSectionsToRenderMixin.java
 -            GpuTextureView texture, boolean flag, CallbackInfo callback) {
 +            GpuTextureView texture, ChunkSectionsToRender.ImprovedFogTextures fog, boolean wireframe, boolean waterMask,
 +            CallbackInfo callback) {
+
+-    @Inject(method = "renderOit", at = @At("HEAD"), cancellable = true, require = 1)
+-    private void amethyst$skipPackOit(CallbackInfo callback) {
+-        if (ShaderPacks.drawsWater()) callback.cancel();
+-    }
++    @Inject(method = "renderLayers", at = @At("HEAD"), cancellable = true)
++    private void amethyst$skipPackOit(net.minecraft.client.renderer.chunk.ChunkSectionLayer[] layers,
++            GpuSampler sampler, RenderPass pass, GpuTextureView texture, GpuTextureView water,
++            ChunkSectionsToRender.ImprovedFogTextures fog, boolean wireframe,
++            net.minecraft.client.renderer.oit.OitStage stage, boolean waterMask, CallbackInfo callback) {
++        if (stage != null && ShaderPacks.drawsWater()
++                && java.util.Arrays.equals(layers, ChunkSectionLayerGroup.TRANSLUCENT.layers())) callback.cancel();
++    }
+
 file main/java/dev/voidclient/amethyst/mixin/CloudRendererMixin.java
 -    @Inject(method = {"render(Lnet/minecraft/client/CloudStatus;Lcom/mojang/renderpearl/api/commands/RenderPass;)V",
 -        "renderOit"}, at = @At("HEAD"), cancellable = true, require = 1)
@@ -173,3 +187,28 @@ file main/java/dev/voidclient/amethyst/ServerCommand.java
 
 -        dispatcher.register(literal("amethyst").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
 +        dispatcher.register(literal("amethyst").requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
+
+The 26.3 shader frontend owns the new module-byte cache; other compiler APIs keep their original path.
+remove main/java/dev/voidclient/amethyst/PackSpirvCache.java
+remove main/java/dev/voidclient/amethyst/mixin/PackShaderCompilerMixin.java
+remove test/java/dev/voidclient/amethyst/PackSpirvCacheTest.java
+file main/resources/amethyst.mixins.json
+-    "PackShaderCompilerMixin",
+
+remove main/java/dev/voidclient/amethyst/PackSpirvDiskCache.java
+remove test/java/dev/voidclient/amethyst/PackSpirvDiskCacheTest.java
+
+26.3-specific renderer frame limiter clock.
+remove main/java/dev/voidclient/amethyst/mixin/PackFrameIdleMixin.java
+file main/resources/amethyst.mixins.json
+-    "PackFrameIdleMixin",
+
+26.3-only translated shader artifact cache shares the version-specific SPIR-V disk container.
+remove main/java/dev/voidclient/amethyst/PackTranslationCache.java
+remove test/java/dev/voidclient/amethyst/PackTranslationCacheTest.java
+file main/java/dev/voidclient/amethyst/PackTranslator.java
+-        return PackTranslationCache.translate(vertex, geometry, fragment, defines, mode, customs, version);
++        return translateUncached(vertex, geometry, fragment, defines, mode, customs, version);
+
+# Guard regression checks the 26.3-only SPIR-V cache via reflection.
+remove test/java/dev/voidclient/amethyst/PackCacheEligibilityGuardTest.java

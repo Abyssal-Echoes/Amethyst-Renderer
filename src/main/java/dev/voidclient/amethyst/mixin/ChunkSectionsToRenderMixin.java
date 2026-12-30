@@ -37,4 +37,12 @@ abstract class ChunkSectionsToRenderMixin {
             callback.cancel();
         }
     }
+
+    // 26.3+ has a separate improved transparency draw path. Like renderGroup,
+    // the pack replaces these layers only when its water program is active.
+    @Inject(method = "renderOit", at = @At("HEAD"), cancellable = true, require = 1)
+    private void amethyst$skipPackOit(CallbackInfo callback) {
+        if (ShaderPacks.drawsWater()) callback.cancel();
+    }
+
 }

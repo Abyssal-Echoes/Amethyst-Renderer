@@ -29,8 +29,39 @@ final class PackPreprocessor {
     /** Reads a file of the pack by its path from the shaders folder, such as {@code /lib/common.glsl}. */
     interface Source {
         String read(String path) throws IOException;
+        default LinesCache lexicalCache() { return null; }
     }
 
+    // Per pack-load only. Cache immutable lexical input, NEVER conditional state, include expansion,
+    // paths, or output. The same include can yield different code even within the same program.
+    private record Lines(List<String> lines, String[] names, String[] arguments) {}
+    static final class LinesCache {
+        private final Map<String, Lines> data = new java.util.IdentityHashMap<>();
+        private int chars, lines;
+        Lines get(String text) {
+            var known = data.get(text);
+            if (known != null) return known;
+            if (data.size() >= 2048 || text.length() > 262144 || chars + text.length() > 2_000_000) return null;
+            var raw = splitLines(text);
+            if (lines + raw.size() > 65536) return new Lines(raw, null, null);
+            var names = new String[raw.size()];
+            var arguments = new String[raw.size()];
+            for (int i = 0; i < raw.size(); i++) {
+                String line = raw.get(i);
+                if (line.indexOf('#') < 0) continue;
+                var m = DIRECTIVE.matcher(line);
+                if (m.matches()) { names[i] = m.group(1); arguments[i] = stripComments(m.group(2)).trim(); }
+            }
+            var value = new Lines(raw, names, arguments);
+            data.put(text, value); chars += text.length(); lines += raw.size();
+            return value;
+        }
+    }
+    private static List<String> splitLines(String text) {
+        return joinContinuations(text.replace("\r\n", "\n").replace('\r', '\n'));
+    }
+    private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/");
+    private static final Pattern WHITE = Pattern.compile("\\s+");
     private static final Pattern WITHOUT_DISTANT = Pattern.compile("!\\s*defined\\s*\\(?\\s*DISTANT_HORIZONS\\b");
     private static final String FAR_EDGE = "(?:far|far\\s*\\*\\s*([\\d.]+)|([\\d.]+)\\s*\\*\\s*far)";
     private static final Pattern EDGE_FADE = Pattern.compile(
@@ -177,16 +208,20 @@ final class PackPreprocessor {
         if (depth > MAX_DEPTH) {
             throw new IOException("Includes nested too deeply");
         }
-        var lines = joinContinuations(text.replace("\r\n", "\n").replace('\r', '\n'));
+        var cache = source.lexicalCache();
+        var parsed = cache == null ? null : cache.get(text);
+        var lines = parsed == null ? splitLines(text) : parsed.lines;
         var branches = new ArrayDeque<Branch>();
         boolean inComment = false;
-        for (String line : lines) {
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
             boolean active = branches.isEmpty() || branches.peek().active;
-            if (!inComment) {
-                var match = DIRECTIVE.matcher(line);
-                if (match.matches()) {
-                    String name = match.group(1);
-                    String rest = stripComments(match.group(2)).trim();
+            if (!inComment && line.indexOf('#') >= 0) {
+                boolean saved = parsed != null && parsed.names != null;
+                var match = saved ? null : DIRECTIVE.matcher(line);
+                if (saved ? parsed.names[i] != null : match.matches()) {
+                    String name = saved ? parsed.names[i] : match.group(1);
+                    String rest = saved ? parsed.arguments[i] : stripComments(match.group(2)).trim();
                     switch (name) {
                         case "ifdef" -> branches.push(new Branch(active, macros.containsKey(firstWord(rest))));
                         case "ifndef" -> branches.push(new Branch(active, !macros.containsKey(firstWord(rest))));
@@ -245,8 +280,8 @@ final class PackPreprocessor {
                     macros.put(define.group(1), define.group(2) != null ? "1" : define.group(3).trim());
                     // OpenGL drivers let a pack define a macro again with a different body; glslang does not, so
                     // the old one is removed first.
-                    String body = (define.group(2) == null ? "" : define.group(2).replaceAll("\\s+", ""))
-                        + "|" + define.group(3).trim().replaceAll("\\s+", " ");
+                    String body = (define.group(2) == null ? "" : white(define.group(2), ""))
+                        + "|" + white(define.group(3).trim(), " ");
                     String before = bodies.put(define.group(1), body);
                     if (before != null && !before.equals(body)) {
                         out.append("#undef ").append(define.group(1)).append('\n');
@@ -316,6 +351,10 @@ final class PackPreprocessor {
                 joined++;
                 continue;
             }
+            if (ShaderPack.FAST_SOURCE && joined == 0) {
+                lines.add(line);
+                continue;
+            }
             pending.append(line);
             lines.add(pending.toString());
             // Keep the line count, so compiler errors point near the right place.
@@ -353,7 +392,9 @@ final class PackPreprocessor {
     }
 
     private static String stripComments(String text) {
-        text = text.replaceAll("/\\*.*?\\*/", " ");
+        if (ShaderPack.FAST_SOURCE) {
+            if (text.indexOf("/*") >= 0) text = BLOCK_COMMENT.matcher(text).replaceAll(" ");
+        } else text = text.replaceAll("/\\*.*?\\*/", " ");
         int comment = text.indexOf("//");
         if (comment >= 0) {
             text = text.substring(0, comment);
@@ -362,6 +403,14 @@ final class PackPreprocessor {
         return open >= 0 ? text.substring(0, open) : text;
     }
 
+    private static String white(String text, String replacement) {
+        if (!ShaderPack.FAST_SOURCE) return text.replaceAll("\\s+", replacement);
+        for (int i=0; i<text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == ' ' || c >= '\t' && c <= '\r') return WHITE.matcher(text).replaceAll(replacement);
+        }
+        return text;
+    }
     private static String firstWord(String text) {
         var words = text.trim().split("[\\s(]+");
         return words.length == 0 ? "" : words[0];

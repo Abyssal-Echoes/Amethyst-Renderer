@@ -2,6 +2,14 @@ import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryContex
 import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryProcessorManager
 import net.fabricmc.loom.configuration.providers.minecraft.library.processors.LWJGL3UpgradeLibraryProcessor
 import net.fabricmc.loom.util.Platform
+import org.tukaani.xz.LZMA2Options
+import org.tukaani.xz.XZOutputStream
+
+buildscript {
+    ext.xzLibrary = 'org.tukaani:xz:1.10'
+    repositories { mavenCentral() }
+    dependencies { classpath xzLibrary }
+}
 
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.17.16'
@@ -18,7 +26,7 @@ def sourcesVersion = minecraftVersion.tokenize('.').take(2).join('.')
 def testedVersions = ['26.4': ['26.4', '26.4.1']].getOrDefault(sourcesVersion, [minecraftVersion])
         .collect { "\"${it}\"" }.join(', ')
 
-version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0-alpha.42') + '+' + minecraftVersion
+version = providers.gradleProperty('amethystBuildVersion').getOrElse('0.1.0') + '+' + minecraftVersion
 
 loom {
     if (minecraftVersion.startsWith('26.4')) {
@@ -74,6 +82,7 @@ if (sourcesVersion != sourceVersion) {
 dependencies {
     minecraft "com.mojang:minecraft:${minecraftVersion}"
     implementation 'net.fabricmc:fabric-loader:0.20.1'
+    include(implementation(xzLibrary))
     testImplementation 'org.junit.jupiter:junit-jupiter:5.14.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.0'
 }
@@ -99,11 +108,12 @@ tasks.withType(ProcessResources).configureEach {
     }
 }
 
+def windowsNatives = 'natives/windows-x64'
 processResources {
     // Keep the installed DLLs on disk between launches. The client verifies the contents
     // against these build-time digests before loading a previously extracted file.
     doLast {
-        def natives = new File(destinationDir, 'natives/windows-x64')
+        def natives = new File(destinationDir, windowsNatives)
         def hashes = natives.listFiles().findAll { it.name.endsWith('.dll') }.sort { it.name }.collect { file ->
             def digest = java.security.MessageDigest.getInstance('SHA-256')
             file.eachByte(65536) { bytes, len -> digest.update(bytes, 0, len) }
@@ -113,12 +123,42 @@ processResources {
     }
 }
 
+// The upscalers contain repeated data much farther apart than ZIP's 32 KiB window.
+// Keep this step separate so builds for different game versions can reuse the same files.
+def packNatives = tasks.register('packNatives') {
+    def natives = tasks.named('processResources').map { new File(it.destinationDir, windowsNatives) }
+    def packed = layout.buildDirectory.dir('packed-natives')
+    inputs.dir(natives)
+    outputs.dir(packed)
+    doLast {
+        def output = packed.get().asFile
+        if (!output.deleteDir() || !output.mkdirs()) throw new GradleException("Cannot prepare ${output}")
+        def options = new LZMA2Options(7)
+        natives.get().eachFileMatch(~/.*\.dll/) { dll ->
+            new File(output, dll.name + '.xz').withOutputStream { out ->
+                new XZOutputStream(out, options).withCloseable { xz ->
+                    dll.withInputStream { it.transferTo(xz) }
+                }
+            }
+        }
+    }
+}
+
 tasks.named('jar', Jar) {
     // The license and its texts at the top of the JAR, as Fabric mods usually ship them.
     from(rootProject.file('LICENSE'))
     from(rootProject.file('COPYING'))
     from(rootProject.file('COPYING.LESSER'))
-    if (project.hasProperty("quickJar")) entryCompression = ZipEntryCompression.STORED
+    if (project.hasProperty('quickJar')) {
+        entryCompression = ZipEntryCompression.STORED
+    } else {
+        exclude "${windowsNatives}/*.dll"
+        from(packNatives) { into windowsNatives }
+    }
+}
+
+tasks.named('sourcesJar', Jar) {
+    exclude 'natives/**'
 }
 
 def benchmarkHarness = tasks.register('benchmarkHarnessJar', Jar) {

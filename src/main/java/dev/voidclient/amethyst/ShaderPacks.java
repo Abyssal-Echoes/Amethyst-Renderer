@@ -460,6 +460,9 @@ public final class ShaderPacks {
             active.uniforms.shadowDistance);
     }
 
+    /** Only the include-free, translated source provider owned by a pack build. */
+    public static boolean isTranslatedPackSource(Object source) { return PackBuild.isPackSource(source); }
+
     public static List<String> available() {
         return ShaderPack.available(Minecraft.getInstance().gameDirectory.toPath());
     }
@@ -704,6 +707,7 @@ public final class ShaderPacks {
                     return;
                 }
                 activate(ready);
+                ready.job.report(name);
                 LoggerFactory.getLogger("Amethyst Renderer").info("Prepared shader pack {} in {} ms", name,
                     (System.nanoTime() - ready.started) / 1_000_000L);
             } else ready.close();
@@ -745,6 +749,11 @@ public final class ShaderPacks {
     private static Identifier currentDimension() {
         var level = Minecraft.getInstance().level;
         return level != null ? level.dimension().identifier() : Level.OVERWORLD.identifier();
+    }
+
+    /** Called when the frame limiter would wait: lets a loading pack use that time. */
+    public static void packFrameIdle(long deadline) {
+        if (loading != null && !loading.stale) loading.job.idle(deadline);
     }
 
     /**
@@ -807,6 +816,13 @@ public final class ShaderPacks {
     /** Whether the active shader pack draws see-through entities with its own program this frame. */
     public static boolean drawsTranslucentEntities() {
         return renderer != null && renderer.failed == null && renderer.entitiesTranslucent != null;
+    }
+
+    /** The hand is collected only after its world depth is saved. A pack without a compiled
+     * see-through hand program still needs vanilla's depth for the ordinary hand fallback. */
+    static boolean drawsTranslucentHand() {
+        var active = renderer;
+        return active != null && active.pending && active.worldDepthSaved && active.handTranslucent != null;
     }
 
     /** Whether the game's clouds are hidden for the active shader pack, which draws its own. */
@@ -1313,7 +1329,9 @@ public final class ShaderPacks {
             if (distant) {
                 loadDefines.put("DISTANT_HORIZONS", "");
             }
+            long sourceStart = System.nanoTime();
             var pack = ShaderPack.load(directory, name, dimension, loadDefines);
+            job.sourceTime(System.nanoTime() - sourceStart);
             if (!pack.unsupported.isEmpty()) {
                 LoggerFactory.getLogger("Amethyst Renderer").warn(
                     "Shader pack {} has world programs that Amethyst does not run yet: {}", name, pack.unsupported);
@@ -1363,7 +1381,7 @@ public final class ShaderPacks {
                     if (source == null) {
                         continue;
                     }
-                    var match = MIPMAPPED.matcher(source);
+                    var match = settingsMatch(MIPMAPPED, source, "MipmapEnabled");
                     while (match.find()) {
                         String buffer = PackTranslator.ALIASES.getOrDefault(match.group(1), match.group(1));
                         int index = Integer.parseInt(buffer.substring("colortex".length()));
@@ -1526,8 +1544,13 @@ public final class ShaderPacks {
                 var entitiesSeeThrough = pack.firstOf("gbuffers_entities_translucent");
                 entitiesAfterDeferred = entitiesSeeThrough != null
                     || "true".equalsIgnoreCase(pack.directives.switches.getOrDefault("separateEntityDraws", "false").trim());
-                entitiesTranslucent = compileWorld(entitiesSeeThrough != null ? entitiesSeeThrough : pack.entities,
-                    PackTranslator.Mode.ENTITY_TRANSLUCENT, defines, customs);
+                var translucent = entitiesSeeThrough != null ? entitiesSeeThrough : pack.entities;
+                entitiesTranslucent = compileWorld(translucent, PackTranslator.Mode.ENTITY_TRANSLUCENT, defines, customs);
+                if (entitiesTranslucent != null) {
+                    var marking = compileWorld(translucent, PackTranslator.Mode.ENTITY_TRANSLUCENT, defines, customs,
+                        EntityDraws.Kind.COPLANAR_MARKING, "_coplanar_marking");
+                    if (marking != null) drawPasses.put(EntityDraws.Kind.COPLANAR_MARKING, marking);
+                }
             }
             if (pack.weather != null) {
                 weather = compileWorld(pack.weather, PackTranslator.Mode.WEATHER, defines, customs);
@@ -1905,11 +1928,14 @@ public final class ShaderPacks {
                 : ColorTargetState.WRITE_ALL;
         }
 
+        private static java.util.regex.Matcher settingsMatch(Pattern spec, String text, String mandatory) {
+            return spec.matcher(ShaderPack.FAST_SOURCE && !text.contains(mandatory) ? "" : text);
+        }
         private void settings(String source) {
             if (source == null) {
                 return;
             }
-            var declared = FORMAT.matcher(source);
+            var declared = settingsMatch(FORMAT, source, "Format");
             while (declared.find()) {
                 String buffer = PackTranslator.ALIASES.getOrDefault(declared.group(1), declared.group(1));
                 if (buffer.startsWith("colortex")) {
@@ -1919,7 +1945,7 @@ public final class ShaderPacks {
                     }
                 }
             }
-            var kept = KEEP.matcher(source);
+            var kept = settingsMatch(KEEP, source, "Clear");
             while (kept.find()) {
                 String buffer = PackTranslator.ALIASES.getOrDefault(kept.group(1), kept.group(1));
                 if (buffer.startsWith("colortex")) {
@@ -1929,7 +1955,7 @@ public final class ShaderPacks {
                     }
                 }
             }
-            var cleared = CLEAR_COLOR.matcher(source);
+            var cleared = settingsMatch(CLEAR_COLOR, source, "ClearColor");
             while (cleared.find()) {
                 String buffer = PackTranslator.ALIASES.getOrDefault(cleared.group(1), cleared.group(1));
                 var color = clearColor(cleared.group(2));
@@ -1940,25 +1966,25 @@ public final class ShaderPacks {
                     }
                 }
             }
-            var size = NOISE_SIZE.matcher(source);
+            var size = settingsMatch(NOISE_SIZE, source, "noiseTextureResolution");
             if (size.find()) noiseSize = Math.clamp(Integer.parseInt(size.group(1)), 1, 4096);
-            var match = RESOLUTION.matcher(source);
+            var match = settingsMatch(RESOLUTION, source, "shadowMapResolution");
             if (match.find()) {
                 uniforms.shadowResolution = Math.clamp(Integer.parseInt(match.group(1)), 256, 8192);
             }
-            match = DISTANCE.matcher(source);
+            match = settingsMatch(DISTANCE, source, "shadowDistance");
             if (match.find()) {
                 uniforms.shadowDistance = Math.clamp(Float.parseFloat(match.group(1)), 16.0F, 1024.0F);
             }
-            match = ROTATION.matcher(source);
+            match = settingsMatch(ROTATION, source, "sunPathRotation");
             if (match.find()) {
                 uniforms.sunPathRotation = Float.parseFloat(match.group(1));
             }
-            match = EYE_HALF_LIFE.matcher(source);
+            match = settingsMatch(EYE_HALF_LIFE, source, "eyeBrightnessHalflife");
             if (match.find()) {
                 uniforms.eyeBrightnessHalflife = Float.parseFloat(match.group(1));
             }
-            match = FOCUS_HALF_LIFE.matcher(source);
+            match = settingsMatch(FOCUS_HALF_LIFE, source, "centerDepthHalflife");
             if (match.find()) {
                 try { float value = Float.parseFloat(match.group(1)); if (Float.isFinite(value) && value >= 0) focusHalfLife = value; }
                 catch (NumberFormatException ignored) { /* Not a recognized numeric directive. */ }
@@ -1984,6 +2010,7 @@ public final class ShaderPacks {
                 if (source == null) {
                     continue;
                 }
+                if (ShaderPack.FAST_SOURCE && !source.contains("colorimg")) continue;
                 var match = COLOR_IMAGE.matcher(source);
                 while (match.find()) {
                     int index = Integer.parseInt(match.group(1));
@@ -2677,6 +2704,8 @@ public final class ShaderPacks {
                 .withPrimitiveTopology(terrainPipeline.getPrimitiveTopology())
                 .withDepthStencilState(shadowPass
                     ? new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true)
+                    : mode == PackTranslator.Mode.ENTITY_TRANSLUCENT && suffix.equals("_coplanar_marking")
+                    ? new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false, 1.0F, 2.0F)
                     : mode == PackTranslator.Mode.WATER || mode == PackTranslator.Mode.CLOUDS
                         || mode == PackTranslator.Mode.ENTITY_TRANSLUCENT
                     // Clouds write depth as the game's do, so a cloud's far faces do not show through its near ones.
@@ -2735,9 +2764,17 @@ public final class ShaderPacks {
                     used[targets[i]] = true;
                 }
             }
+            var group = WaterBlendPipeline.layeredBlend(mode, blends);
+            boolean layered = group.isPresent() && !WaterBlendPipeline.usesStorage(translated);
             var otherBlends = setTargets(builder, blends, formats, masks);
+            if (layered && !independentBlend && !blends.getFirst().equals(group)) {
+                // In the replay fallback, accumulate color over every visible layer before writing the
+                // nearest fragment's unblended refraction/material data.
+                setGroup(builder, blends, formats, masks, group);
+                otherBlends = List.of(Optional.empty());
+            }
             var pipeline = builder.build();
-            if (WaterBlendPipeline.eligible(independentBlend, mode, blends) && !WaterBlendPipeline.usesStorage(translated)) {
+            if (layered && independentBlend) {
                 pipeline = new WaterBlendPipeline(pipeline, blends, formats, masks);
                 otherBlends = List.of();
                 LoggerFactory.getLogger("Amethyst Renderer").info(
@@ -3198,6 +3235,8 @@ public final class ShaderPacks {
             if (!separateEntityDraws()) {
                 renderEntities(encoder, entitiesTranslucent, EntityDraws.LEVEL, EntityDraws.Kind.TRANSLUCENT,
                     worldDepth);
+                renderEntities(encoder, drawPasses.get(EntityDraws.Kind.COPLANAR_MARKING), EntityDraws.LEVEL,
+                    EntityDraws.Kind.COPLANAR_MARKING, worldDepth);
             }
             for (var kind : new EntityDraws.Kind[] {EntityDraws.Kind.BEACON, EntityDraws.Kind.EYES,
                     EntityDraws.Kind.GLINT, EntityDraws.Kind.GLINT_SHARED, EntityDraws.Kind.PARTICLE, EntityDraws.Kind.DAMAGED,
@@ -3343,14 +3382,18 @@ public final class ShaderPacks {
             return entitiesAfterDeferred;
         }
 
-        /**
-         * See-through entities for packs with separateEntityDraws, beacon beams, particles, clouds, then rain and snow,
-         * blended over the pack's buffers.
-         */
-        private void drawTranslucents(CommandEncoder encoder, GpuTextureView depth) {
+        /** Vanilla's classic transparency (and Iris) draws translucent entity models before translucent terrain.
+         * Otherwise water already in the depth buffer rejects the submerged part of a dropped glass/ice item. */
+        private void drawTranslucentModels(CommandEncoder encoder, GpuTextureView depth) {
             if (separateEntityDraws()) {
                 renderEntities(encoder, entitiesTranslucent, EntityDraws.LEVEL, EntityDraws.Kind.TRANSLUCENT, depth);
+                renderEntities(encoder, drawPasses.get(EntityDraws.Kind.COPLANAR_MARKING), EntityDraws.LEVEL,
+                    EntityDraws.Kind.COPLANAR_MARKING, depth);
             }
+        }
+
+        /** Late effects retain their existing particle, cloud, weather order. */
+        private void drawTranslucents(CommandEncoder encoder, GpuTextureView depth) {
             renderEntities(encoder, drawPasses.get(EntityDraws.Kind.BEACON_TRANSLUCENT), EntityDraws.LEVEL,
                 EntityDraws.Kind.BEACON_TRANSLUCENT, depth);
             if (EntityDraws.lateParticles) {
@@ -3368,6 +3411,7 @@ public final class ShaderPacks {
         /** Draws the pack's water, if it has a water program. */
         private void drawWater(CommandEncoder encoder,
                 RenderTarget main, GpuTextureView worldZ) {
+            drawTranslucentModels(encoder, worldZ);
             if (water == null) {
                 drawTranslucents(encoder, worldZ);
                 return;

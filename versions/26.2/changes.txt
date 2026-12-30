@@ -277,3 +277,28 @@ file dev/java/dev/voidclient/amethyst/DevShots.java
 file main/java/dev/voidclient/amethyst/mixin/LevelExtractorMixin.java
 -            double cameraY, double cameraZ, float partialTick, long frame) {
 +            double cameraY, double cameraZ) {
+
+The 26.3 shader frontend owns the new module-byte cache; other compiler APIs keep their original path.
+remove main/java/dev/voidclient/amethyst/PackSpirvCache.java
+remove main/java/dev/voidclient/amethyst/mixin/PackShaderCompilerMixin.java
+remove test/java/dev/voidclient/amethyst/PackSpirvCacheTest.java
+file main/resources/amethyst.mixins.json
+-    "PackShaderCompilerMixin",
+
+remove main/java/dev/voidclient/amethyst/PackSpirvDiskCache.java
+remove test/java/dev/voidclient/amethyst/PackSpirvDiskCacheTest.java
+
+26.3-specific renderer frame limiter clock.
+remove main/java/dev/voidclient/amethyst/mixin/PackFrameIdleMixin.java
+file main/resources/amethyst.mixins.json
+-    "PackFrameIdleMixin",
+
+26.3-only translated shader artifact cache shares the version-specific SPIR-V disk container.
+remove main/java/dev/voidclient/amethyst/PackTranslationCache.java
+remove test/java/dev/voidclient/amethyst/PackTranslationCacheTest.java
+file main/java/dev/voidclient/amethyst/PackTranslator.java
+-        return PackTranslationCache.translate(vertex, geometry, fragment, defines, mode, customs, version);
++        return translateUncached(vertex, geometry, fragment, defines, mode, customs, version);
+
+# Guard regression checks the 26.3-only SPIR-V cache via reflection.
+remove test/java/dev/voidclient/amethyst/PackCacheEligibilityGuardTest.java

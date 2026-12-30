@@ -7,14 +7,15 @@ of the world, Iris and OptiFine shader packs, and upscales with DLSS, FSR or XeS
 
 It is made for every 26.x version that has Vulkan (26.2 and later). Each release lists the versions it works with.
 
-It is in alpha: things change often and can break, so back up your worlds first.
+This is the first release, 0.1.0. It has only been tested on NVIDIA graphics cards so far. AMD and Intel cards
+have not been tried yet. Shader packs differ too, so back up your worlds first and [report](CONTRIBUTING.md) what looks wrong.
 
 - **Terrain:** its own draw submission on top of the game's chunk meshes, which skips faces that point away from the camera.
 - **Distant terrain:** up to 2,048 chunks made of blocks, and past that the shape of the land out to the world border.
   Around the player it shows the chunks the world generator will make there, with their trees, caves and villages.
   Nothing is written to the save.
-- **Shader packs:** packs in the Iris and OptiFine format, translated to Vulkan when they load. Every pack draws the
-  distant terrain too.
+- **Shader packs:** packs in the Iris and OptiFine format, translated to Vulkan when they load. They draw the distant
+  terrain too, without needing support for it. Minecraft 26.3 keeps the translated shaders on disk for the next start.
 - **Upscaling:** DLSS, FSR 3.1 and XeSS, with frame generation and Reflex, on Windows x64.
 - **Chunk generation:** new chunks are lit and decorated on several cores.
 
@@ -38,7 +39,8 @@ kept in `config/amethyst-terrain`, which can be deleted at any time.
 
 Shader packs go in `shaderpacks`. **F8** opens a menu to switch between them and to give each its own key.
 
-Settings are saved in `config/amethyst-renderer.json`.
+Settings are saved in `config/amethyst-renderer.json`. The `amethyst` folder in the game directory holds the unpacked
+upscaling libraries and, in 26.3, up to 512 MB of translated shaders. It can be deleted while the game is closed.
 
 ## More
 

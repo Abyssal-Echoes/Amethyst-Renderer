@@ -22,15 +22,20 @@ import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
+import org.tukaani.xz.XZInputStream;
 
 /**
  * Java (FFM) bindings for the native bridge (src/native, see bridge.h). Handles and pointers are passed as plain 64-bit integers.
- * The bridge and NVIDIA's DLSS libraries are bundled in the jar under /natives/windows-x64 and extracted to
+ * The bridge and upscaling libraries are bundled in the jar under /natives/windows-x64 and extracted to
  * {@code <game dir>/amethyst/upscale-16} on first use.
  */
 public final class DlssNative {
@@ -61,7 +66,7 @@ public final class DlssNative {
     public static final long FG_SUBMIT_SIZE = 40;
     public static final long FG_READY_SEMAPHORE = 0, FG_READY_VALUE = 8, FG_PRESENTED_SEMAPHORE = 16, FG_PRESENTED_VALUE = 24, FG_INTERPOLATED = 32;
 
-    private static final String[] LIBRARIES = {"dlss_bridge.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll", "amd_fidelityfx_vk.dll", "libxess.dll"};
+    private static final String[] LIBRARIES = {"libxess.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll", "amd_fidelityfx_vk.dll", "dlss_bridge.dll"};
 
     private static MethodHandle init;
     private static MethodHandle loadShaders;
@@ -110,9 +115,7 @@ public final class DlssNative {
             try (InputStream manifest = DlssNative.class.getResourceAsStream("/amethyst/natives.properties")) {
                 if (manifest != null) hashes.load(manifest);
             }
-            for (String name : LIBRARIES) {
-                extract(name, hashes.getProperty(name));
-            }
+            installLibraries(hashes);
             Linker linker = Linker.nativeLinker();
             SymbolLookup lookup = SymbolLookup.libraryLookup(nativeDir.resolve("dlss_bridge.dll"), ARENA);
             ValueLayout J = ValueLayout.JAVA_LONG, I = ValueLayout.JAVA_INT, F = ValueLayout.JAVA_FLOAT;
@@ -144,7 +147,28 @@ public final class DlssNative {
         }
     }
 
-    /** Copies a bundled library out of the jar unless an identical copy is already there. */
+    /** Start the two large runtimes together on first use. Later launches only check the files on disk. */
+    private static void installLibraries(Properties hashes) throws IOException {
+        var missing = new ArrayList<Callable<Void>>();
+        for (String name : LIBRARIES) {
+            String expected = hashes.getProperty(name);
+            if (matches(nativeDir.resolve(name), expected)) continue;
+            missing.add(() -> {
+                extract(name, expected);
+                return null;
+            });
+        }
+        if (missing.isEmpty()) return;
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            for (var result : workers.invokeAll(missing)) result.get();
+        } catch (ExecutionException e) {
+            throw new IOException("Could not extract upscaling libraries", e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while extracting upscaling libraries", e);
+        }
+    }
+
     private static boolean matches(Path target, @Nullable String expected) throws IOException {
         if (expected == null || !Files.isRegularFile(target)) return false;
         try (var stream = new DigestInputStream(Files.newInputStream(target), MessageDigest.getInstance("SHA-256"))) {
@@ -155,11 +179,12 @@ public final class DlssNative {
         }
     }
 
+    /** Release jars use XZ. Development runs and quick jars have the original DLLs. */
     private static void extract(String name, @Nullable String expected) throws IOException {
         String resource = "/natives/windows-x64/" + name;
         Path target = nativeDir.resolve(name);
-        if (matches(target, expected)) return;
-        try (InputStream in = DlssNative.class.getResourceAsStream(resource)) {
+        try (InputStream packed = DlssNative.class.getResourceAsStream(resource + ".xz");
+             InputStream in = packed == null ? DlssNative.class.getResourceAsStream(resource) : new XZInputStream(packed)) {
             if (in == null) {
                 throw new IOException("missing " + resource + " in the mod jar");
             }

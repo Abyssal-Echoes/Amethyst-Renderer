@@ -238,8 +238,12 @@ final class ShaderPack {
         return Files.isRegularFile(path) ? Files.readString(path, StandardCharsets.ISO_8859_1) : null;
     }
 
+    /** Same-JAR A/B switch; filesystem sources retain their original probing semantics. */
+    static final boolean FAST_SOURCE = Boolean.parseBoolean(System.getProperty("amethyst.sourcePreparation", "true"));
+
     /** Reads a file by its path from the shaders folder. */
     interface Source extends PackPreprocessor.Source {
+        default boolean exactArchive() { return false; }
         /** Every file's path from the shaders folder, such as {@code /lib/settings.glsl}; may be empty. */
         default List<String> files() throws IOException {
             return List.of();
@@ -249,6 +253,7 @@ final class ShaderPack {
     /** The files of a pack's shaders folder, in a folder or a zip. */
     static Source source(Path root) {
         return new Source() {
+            public boolean exactArchive() { return "jar".equals(root.getFileSystem().provider().getScheme()); }
             @Override
             public String read(String path) throws IOException {
                 return ShaderPack.read(root, path);
@@ -330,7 +335,9 @@ final class ShaderPack {
     private void read(Source raw, String dimension, Map<String, String> defines) throws IOException {
         // Options first: they are found in every source file and change those files as they are read.
         var sources = new HashMap<String, String>();
-        for (var file : raw.files()) {
+        var files = raw.files();
+        boolean archive = FAST_SOURCE && raw.exactArchive();
+        for (var file : files) {
             String extension = file.substring(file.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             if (SOURCE_TYPES.contains(extension)) {
                 String text = raw.read(file);
@@ -340,16 +347,26 @@ final class ShaderPack {
             }
         }
         options = PackOptions.discover(sources);
-        sources.clear();
         if (chosen != null) {
             chosen.forEach(options::set);
         } else {
             options.load(settings);
         }
+        // Rewriting options is independent of each stage's preprocessor macros. Keep only the
+        // option-adjusted input here, never a preprocessed program, and only for this one load.
         Source source = new Source() {
+            private final Map<String, String> adjusted = new HashMap<>();
+            private final PackPreprocessor.LinesCache lex = archive ? new PackPreprocessor.LinesCache() : null;
+            public PackPreprocessor.LinesCache lexicalCache() { return lex; }
+
             @Override
             public String read(String path) throws IOException {
-                return options.apply(raw.read(path));
+                if (!adjusted.containsKey(path)) {
+                    String discovered = sources.remove(path);
+                    String input = discovered != null ? discovered : raw.read(path);
+                    adjusted.put(path, options.apply(input));
+                }
+                return adjusted.get(path);
             }
 
             @Override
@@ -374,9 +391,25 @@ final class ShaderPack {
         usesLightning |= mayUseLightning(properties);
         readLang(raw);
         readTextures(raw);
-        for (var file : raw.files()) {
+        // The ZIP provider already resolves duplicates/case; its walked entries have the same lookup semantics.
+        // Our walk stops at depth 12. Optimize only root and simple dimension directories; never infer absence
+        // for nested, relative or unusual dimension names, non-enumerable sources, or mutable directory packs.
+        boolean exact = archive && (folder.isEmpty() || folder.matches("[A-Za-z0-9_-]+"));
+        Map<String,Integer> masks = exact ? new HashMap<>() : null;
+        for (var file : archive ? files : raw.files()) {
             if (file.endsWith(".csh") && (file.startsWith("/" + folder + "/") || file.indexOf('/', 1) < 0)) {
-                computePrograms.add(file.substring(file.lastIndexOf('/') + 1));
+                String leaf = file.substring(file.lastIndexOf('/') + 1);
+                computePrograms.add(leaf);
+                if (masks != null && (file.indexOf('/', 1) < 0 || file.equals("/" + folder + "/" + leaf))) {
+                    String stem = leaf.substring(0, leaf.length() - 4);
+                    int n = stem.length();
+                    int bit = 1;
+                    if (n >= 2 && stem.charAt(n - 2) == '_' && stem.charAt(n - 1) >= 'a' && stem.charAt(n - 1) <= 'z') {
+                        bit = 2 << (stem.charAt(n - 1) - 'a');
+                        stem = stem.substring(0, n - 2);
+                    }
+                    masks.merge(stem, bit, (a, b) -> a | b);
+                }
             }
         }
         // Deferred programs run between the opaque world and translucent blocks in other loaders. Amethyst runs
@@ -388,7 +421,8 @@ final class ShaderPack {
                     continue;
                 }
                 String pass = i < 0 ? family : family + i;
-                var passComputes = computes(source, pass, defines);
+                int mask = masks == null ? -1 : masks.getOrDefault(pass, 0);
+                var passComputes = mask == 0 ? List.<Compute>of() : computes(source, pass, defines, mask);
                 if (!passComputes.isEmpty()) {
                     computes.put(pass, passComputes);
                 }
@@ -561,9 +595,10 @@ final class ShaderPack {
     }
 
     /** A pass's compute programs: {@code <pass>.csh}, then {@code <pass>_a.csh} to {@code <pass>_z.csh}. */
-    private List<Compute> computes(Source source, String pass, Map<String, String> defines) throws IOException {
+    private List<Compute> computes(Source source, String pass, Map<String, String> defines, int mask) throws IOException {
         var out = new ArrayList<Compute>();
         for (int suffix = -1; suffix < 26; suffix++) {
+            if ((mask & (1 << (suffix + 1))) == 0) continue;
             String program = suffix < 0 ? pass : pass + "_" + (char) ('a' + suffix);
             String path = find(source, program + ".csh");
             if (path == null) {

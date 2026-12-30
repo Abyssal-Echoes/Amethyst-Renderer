@@ -70,6 +70,8 @@
     "VulkanDeviceAccessor",
     "VulkanDeviceCloseMixin",
     "ShaderCompilationMixin",
+    "PackFrameIdleMixin",
+    "PackShaderCompilerMixin",
     "AvatarRendererAccessor",
     "FrontendGpuDeviceAccessor",
     "StructureStartMixin",

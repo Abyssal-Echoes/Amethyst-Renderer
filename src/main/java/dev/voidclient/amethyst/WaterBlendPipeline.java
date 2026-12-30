@@ -20,21 +20,24 @@ final class WaterBlendPipeline extends RenderPipeline {
             base.pushConstantSize(), base.getSortKey());
     }
 
-    // The old first draw blends all surviving layers. A subsequent unblended draw overwrites
-    // with the last passing fragment at the nearest depth. Writing that replacement at the
-    // same time as the first draw preserves it. A second blended group may depend on the replay depth.
-    static boolean eligible(boolean enabled, PackTranslator.Mode mode, List<Optional<BlendFunction>> blends) {
-        if (!enabled || mode != PackTranslator.Mode.WATER || blends.size() < 2 || blends.getFirst().isEmpty()) {
-            return false;
-        }
-        boolean replace = false;
+    // Keep every visible layer in the blended attachment. With a replace-first layout (Photon's
+    // colortex3 + colortex13), the old replay wrote near water's depth before accumulating color.
+    // The later color replay could then blend only the nearest layer instead of the full stack.
+    static Optional<BlendFunction> layeredBlend(PackTranslator.Mode mode, List<Optional<BlendFunction>> blends) {
+        if (mode != PackTranslator.Mode.WATER || blends.size() < 2) return Optional.empty();
+        Optional<BlendFunction> alpha = Optional.empty();
+        boolean replacement = false;
         for (var blend : blends) {
-            if (blend.isEmpty()) replace = true;
-            else if (!blend.equals(blends.getFirst())) return false;
+            if (blend.isEmpty()) replacement = true;
+            else if (alpha.isEmpty()) alpha = blend;
+            else if (!alpha.equals(blend)) return Optional.empty();
         }
-        return replace;
+        return replacement ? alpha : Optional.empty();
     }
 
+    static boolean eligible(boolean enabled, PackTranslator.Mode mode, List<Optional<BlendFunction>> blends) {
+        return enabled && layeredBlend(mode, blends).isPresent();
+    }
     // Replaying a shader with storage side effects can update images or buffers twice. Keep
     // that behavior for any stage declaring the translator's storage descriptor set.
     static boolean usesStorage(PackTranslator.Program program) {

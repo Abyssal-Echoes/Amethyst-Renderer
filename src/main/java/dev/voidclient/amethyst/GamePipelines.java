@@ -116,7 +116,7 @@ public final class GamePipelines {
             case DAMAGED -> RenderPipelines.CRUMBLING;
             // Outlines are partly see-through; opaque lines blend the same.
             case LINES -> RenderPipelines.LINES_TRANSLUCENT;
-            case TRANSLUCENT -> RenderPipelines.ENTITY_TRANSLUCENT;
+            case TRANSLUCENT, COPLANAR_MARKING -> RenderPipelines.ENTITY_TRANSLUCENT;
             default -> RenderPipelines.ENTITY_SOLID;
         };
     }
@@ -124,6 +124,21 @@ public final class GamePipelines {
     /** The name of a game pipeline, by which {@link EntityDraws} tells what it draws. */
     static String name(RenderPipeline pipeline) {
         return pipeline.getLocation().getPath();
+    }
+
+    /** The ordinary pipeline identifies the model/material even while vanilla uses an OIT pass. */
+    static RenderPipeline base(PreparedRenderType type) {
+        return type.pipeline();
+    }
+
+    static EntityDraws.OitDraw oitDraw(PreparedRenderType type, RenderPipeline pipeline) {
+        var set = type.oitPipelineSet();
+        if (set == null || pipeline == type.pipeline()) return EntityDraws.OitDraw.NONE;
+        if (pipeline == set.accumulatePipeline()) return EntityDraws.OitDraw.COLOR;
+        if (pipeline == set.depthBoundsPipeline() || pipeline == set.transmittancePipeline()) {
+            return EntityDraws.OitDraw.PREPARATION;
+        }
+        return EntityDraws.OitDraw.NONE;
     }
 
     /** Whether a render type draws with this pipeline into the game's own image, not into its blending passes. */

@@ -6,6 +6,11 @@
   "description": "Sends distant terrain to players who have Amethyst Renderer. Players without it are not affected.",
   "authors": ["Abyssal Echoes"],
   "contributors": ["Armazi", "Neverite"],
+  "contact": {
+    "homepage": "https://github.com/Abyssal-Echoes/Amethyst-Renderer",
+    "sources": "https://github.com/Abyssal-Echoes/Amethyst-Renderer",
+    "issues": "https://github.com/Abyssal-Echoes/Amethyst-Renderer/issues"
+  },
   "license": "LGPL-3.0-only",
   "icon": "amethyst/menu-crystal.png",
   "environment": "server",

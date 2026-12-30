@@ -16,8 +16,12 @@ lists the game versions a jar accepts.
 | `amethyst-server-<version>+<game version>.jar` | the optional part for Fabric servers |
 | `…-dev-tools.jar`, `…-frame-capture.jar` | for testing, see below |
 
-The native library for DLSS, FSR and XeSS is included. To build it again, run
-`tools/build-upscale.bat <sdk folder>`; the script names the SDK versions it needs.
+The mod includes the Windows libraries for DLSS, FSR and XeSS. To rebuild the bridge, run
+`tools/build-upscale.bat <sdk folder>`. The script names the SDK versions it needs.
+
+`packNatives` compresses the DLLs with XZ and reuses the result across game versions. Amethyst unpacks them on first
+use and checks their SHA-256 hashes before reusing them. For a faster local build, `./gradlew jar -PquickJar` leaves
+the DLLs uncompressed. Run `./gradlew build` again before distributing the mod. The sources jar omits native binaries.
 
 ## Source layout
 
@@ -60,3 +64,34 @@ A few Java options turn parts off, to find out where a problem comes from:
 | `-Damethyst.disableDirectionalTerrain=true` | also draws faces that point away |
 | `-Damethyst.vanillaVideoSettings=true` | the game's own video settings screen |
 | `-Damethyst.gpuTimings=true` | measures GPU times with F3 closed |
+
+## Shader preparation and module caches
+
+On Minecraft 26.3 with Vulkan, Amethyst keeps a bounded cache of its translated shaders' pristine SPIR-V
+modules, in memory and on disk under the selected game directory's `amethyst/spirv-cache-v1`. Disk caching
+is enabled by default for eligible pack shaders. It does not initialize for vanilla shaders or OpenGL.
+
+- `-Damethyst.spirvDiskCache=false`: disable persistence, leave the memory cache enabled.
+- `-Damethyst.spirvDiskCacheMiB=256`: set the disk record budget (default 256 MiB; 16–1024 supported).
+- `-Damethyst.spirvCacheMiB=0`: disable both caches. The default memory entry budget is 48 MiB.
+
+Only immutable compiler bytes are cached, never reflection contexts, GPU handles or finished driver pipelines.
+Cache records are validated by key, checksum and structure. Changes to source, settings, driver, native compiler or
+loaded Fabric mod archives invalidate matches. Unknown origins, redirected paths, corrupt or unavailable cache
+files fall back to compilation. Disk writes are bounded and asynchronous; a quick exit may leave misses next run.
+Use the same game directory to reuse cache records across starts. Supported 26.2/26.4/26.4.1 builds retain their
+original shader compiler paths. The cache reduces CPU preparation/compiler work; actual driver time and whole
+shader switching depend on the pack, hardware and settings.
+
+On Minecraft 26.3 Vulkan, translated shader stages are also persisted under
+`amethyst/translation-cache-v1` with the same conservative runtime identity and input keys.
+The default translation-cache budget is 256 MiB.
+
+- `-Damethyst.translationDiskCache=false`: disable persisted translated shader stages.
+- `-Damethyst.translationDiskCacheMiB=256`: set the translated stage disk budget (0-512 MiB).
+- `-Damethyst.sourcePreparation=false`: use the slower source preparation path for comparison.
+- `-Damethyst.idlePackWork=false`: disable idle-frame shader creation scheduling for diagnosis.
+- `-Damethyst.loadProfile=true`: log timings for individual pack loads.
+
+Changing the mod JAR changes the loaded-mod fingerprint, so the first launch of a new release may recompile existing
+packs; subsequent launches reuse matching records. No finished Vulkan pipeline cache is persisted.

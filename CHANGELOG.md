@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.0
+
+- First public release, for Minecraft 26.2, 26.3, 26.4 and 26.4.1. It includes everything from the alphas below.
+- Tested on NVIDIA graphics cards only so far.
+- Faster shader-pack source and option preparation, plus less render-thread work during compilation.
+- On Minecraft 26.3 Vulkan, persist translated shader stages as well as validated SPIR-V modules across game restarts
+  when their inputs and compiler/mod environment match. Switching back to a recently used pack can reuse its live
+  renderer; finished GPU pipelines are not persisted.
+- Draw translucent entity models before translucent terrain, as in the game's classic transparency path. This restores
+  submerged dropped glass, ice and stained-glass items in tested Photon 1.4 and Complementary Unbound r5.9.3 scenes.
+- Respect the separate blend modes of water shader attachments, including Photon 1.4's material and color outputs.
+  This restores placed underwater glass and ice in the tested scene while retaining pack-defined effects.
+- Shader pack and GPU compatibility continues to vary; neither arbitrary water refraction nor pack-specific reflections
+  are overridden by these fixes.
+
+## 0.1.0-alpha.43
+
+- Faster shader loading: shared shader sources and their applied pack options are reused during each load.
+- On Minecraft 26.3 Vulkan, Amethyst caches pristine compiled shader modules in memory and on disk, reusing them
+  when shader inputs, compiler, driver and loaded mods are unchanged. This does not cache finished GPU pipelines.
+  Persistence is on by default and can be disabled with `-Damethyst.spirvDiskCache=false`.
+- Fix the legacy alpha test being applied to explicit fragment output data, which caused dark cave geometry to disappear
+  in Photon 1.4. Keep alpha testing for legacy outputs and actual shader discards.
+- Fix coplanar horse markings disappearing on successive frames in Photon 1.2a and 1.3b.
+- Keep translucent hand draws out of early opaque depth, and replay the appropriate Improved Transparency passes
+  without doubling their color. This addresses held/placed ice and glass in the tested 26.3 fixture.
+- Respect macro-defined storage-buffer qualifiers in shader packs, including the configured blockDataBuffer declaration
+  used by Complementary Unbound r5.9.3.
+
 ## 0.1.0-alpha.42
 
 - Higher FPS with shader packs that light the land while they draw it: 11 to 19% on a coast with BSL, Complementary
@@ -12,6 +41,7 @@
 - Those real chunks reach 128 chunks out instead of 96 with Detailed distant terrain, and 80 instead of 64 with Balanced.
   They take more space on the disk: about 12 KB each.
 - Forests on the horizon have height, like the trees nearer by.
+- The mod is now a 54 MB download, down from 99 MB. It still includes DLSS, FSR and XeSS for offline use.
 
 ## 0.1.0-alpha.41
 

@@ -52,6 +52,44 @@ class PackTranslatorTest {
     }
 
     @Test
+    void storageBufferMacroQualifiersKeepTheirAmethystDescriptorSet() {
+        String shader = """
+            #define SSBO_QUALIFIER readonly
+            #define ALIAS SSBO_QUALIFIER
+            layout(std430, binding = 0) ALIAS buffer blockDataBuffer { uvec4 data[]; } blockDataSSBO;
+            layout(binding = 3, set = 5, std430) readonly restrict buffer Literal { uint data[]; } literal;
+            layout(set = 1, std430, binding = 2) buffer Already { float raw[]; } already;
+            layout(std430) SSBO_QUALIFIER buffer DefaultBinding { uint data[]; } defaults;
+            layout(binding = 9, std430) SSBO_QUALIFIER buffer Unsupported { uint data[]; } unsupported;
+            layout(binding = 7, std140) uniform Ubo { float value; } ubo;
+            layout(binding = 4) uniform samplerBuffer samplerData;
+            layout(binding = 5) in vec4 bufferNamedVariable;
+            // layout(binding = 6, std430) ALIAS buffer Comment { int data; } comment;
+            /* layout(binding = 6, std430) ALIAS buffer BlockComment { int data; } ignored; */
+            layout(std430, binding = 0) SSBO_QUALIFIER buffer notABlock;
+            """;
+        var problems = new ArrayList<String>();
+        String translated = PackTranslator.storageDeclarations(shader, problems);
+        assertEquals(List.of("buffer Unsupported"), problems);
+        assertTrue(translated.contains("#define SSBO_QUALIFIER readonly"));
+        assertTrue(translated.contains("#define ALIAS SSBO_QUALIFIER"));
+        assertTrue(translated.contains("layout(set = 1, binding = 0, std430) ALIAS buffer blockDataBuffer {"));
+        assertTrue(translated.contains("layout(set = 1, binding = 3, std430) readonly restrict buffer Literal {"));
+        assertTrue(translated.contains("layout(set = 1, binding = 2, std430) buffer Already {"));
+        assertTrue(translated.contains("layout(set = 1, binding = 0, std430) SSBO_QUALIFIER buffer DefaultBinding {"));
+        for (String line : shader.lines().toList()) {
+            if (line.contains("Unsupported") || line.contains("Ubo") || line.contains("samplerData")
+                    || line.contains("bufferNamedVariable") || line.contains("Comment") || line.contains("notABlock")) {
+                assertTrue(translated.contains(line), line);
+            }
+        }
+        // The macro itself continues to decide read/write access, even if a different stage uses it for writes.
+        String writer = shader.replace("#define SSBO_QUALIFIER readonly", "#define SSBO_QUALIFIER writeonly");
+        assertTrue(PackTranslator.storageDeclarations(writer, new ArrayList<>())
+            .contains("#define SSBO_QUALIFIER writeonly"));
+    }
+
+    @Test
     void duplicateShadowColorAliasesUseOneDescriptor() {
         var program = PackTranslator.translate(null,
             "uniform sampler2D shadowcolor, shadowcolor0;\nvoid main(){ gl_FragColor = texture2D(shadowcolor, vec2(0.0)) + texture2D(shadowcolor0, vec2(0.0)); }",

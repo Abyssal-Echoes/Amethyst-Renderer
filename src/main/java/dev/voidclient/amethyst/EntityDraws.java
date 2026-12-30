@@ -34,8 +34,16 @@ import net.minecraft.world.level.block.Block;
  */
 public final class EntityDraws {
     enum Kind {
-        OPAQUE, TRANSLUCENT, WEATHER, PARTICLE, PARTICLE_TRANSLUCENT, CELESTIAL, BEACON, BEACON_TRANSLUCENT, GLINT,
+        OPAQUE, TRANSLUCENT, COPLANAR_MARKING, WEATHER, PARTICLE, PARTICLE_TRANSLUCENT, CELESTIAL, BEACON, BEACON_TRANSLUCENT, GLINT,
         GLINT_SHARED, EYES, BLOCK, CLOUDS, DAMAGED, LINES
+    }
+
+    enum OitDraw { NONE, PREPARATION, COLOR }
+
+    /** OIT draws one surface three times into vanilla's private buffers. Only a
+     * known translucent type the pack can actually replay belongs to the pack. */
+    static boolean replacesOit(Kind kind, Set<Kind> replacements) {
+        return (kind == Kind.TRANSLUCENT || kind == Kind.BEACON_TRANSLUCENT) && replacements.contains(kind);
     }
 
     /** Iris's render stage numbers, which packs compare {@code renderStage} with. */
@@ -79,6 +87,7 @@ public final class EntityDraws {
     /** Which blocks draw see-through, found from their models; cleared when packs or resources load. */
     private static final Map<Block, Boolean> TRANSLUCENT_BLOCKS = new IdentityHashMap<>();
     private static final Map<GpuTextureView, int[]> IDENTIFIED = new IdentityHashMap<>();
+    private static final Set<GpuTextureView> MARKINGS = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     private static int celestialStage = STAGE_SUN;
 
     private EntityDraws() {}
@@ -153,6 +162,7 @@ public final class EntityDraws {
         blockIds = blocks;
         TRANSLUCENT_BLOCKS.clear();
         IDENTIFIED.clear();
+        MARKINGS.clear();
     }
 
     /** Called before the game draws the sun or the moon. */
@@ -243,7 +253,10 @@ public final class EntityDraws {
      */
     public static boolean record(PreparedRenderType type, StagedVertexBuffer.ExecuteInfo info, RenderPipeline pipeline) {
         var list = target;
-        var kind = list == null ? null : kind(GamePipelines.name(pipeline));
+        OitDraw oit = list == LEVEL ? GamePipelines.oitDraw(type, pipeline) : OitDraw.NONE;
+        var source = oit == OitDraw.NONE ? pipeline : GamePipelines.base(type);
+        var kind = list == null ? null : kind(GamePipelines.name(source));
+        if (oit != OitDraw.NONE && !replacesOit(kind, replaced)) return false;
         // Lines are stored as quads, two copies of each end, whatever the pipeline says.
         if (kind == null || (info.topology() != pipeline.getPrimitiveTopology() && kind != Kind.LINES)
                 || !pipeline.getVertexFormatBinding(0).equals(GamePipelines.of(kind).getVertexFormatBinding(0))) {
@@ -285,10 +298,19 @@ public final class EntityDraws {
         if (texture == null) {
             return false;
         }
+        // Apply the same topology, layout and texture checks to every stage. Only then
+        // suppress vanilla, and record once, at ACCUMULATE, not three identical replays.
+        if (oit == OitDraw.PREPARATION) return true;
         int[] ids = kind == Kind.BEACON || kind == Kind.BEACON_TRANSLUCENT ? new int[] {-1, blockId("beacon"), 0}
             : identify(texture);
         boolean blockEntity = ids[2] == 1;
         boolean hand = list == HAND;
+        // The game's HorseMarkingLayer submits the parent's exact model again;
+        // it is a coplanar decal, not a separately depth-writing translucent surface.
+        if (!hand && kind == Kind.TRANSLUCENT && MARKINGS.contains(texture)
+                && replaced.contains(Kind.COPLANAR_MARKING)) {
+            kind = Kind.COPLANAR_MARKING;
+        }
         if (kind == Kind.OPAQUE && blockEntity && !hand) {
             kind = Kind.BLOCK;
         }
@@ -308,8 +330,15 @@ public final class EntityDraws {
                 glint, glintSampler, info.vertexBuffer(), info.indexBuffer(), info.indexType(), info.indexCount(),
                 info.firstIndex(), info.baseVertex(), -1, -1, -1, stage));
         }
-        return list == LEVEL && replaced.contains(kind)
-            && (kind == Kind.TRANSLUCENT || kind == Kind.BEACON_TRANSLUCENT);
+        // The game writes hand depth before the pack copies its opaque depth and draws water.
+        // Leave glass out of that depth: the pack draws it (and writes its depth) after water.
+        return deferVanillaDraw(kind, hand, hand ? ShaderPacks.drawsTranslucentHand() : replaced.contains(kind));
+    }
+
+    /** Whether the active pack will draw this surface in place of its original draw. */
+    static boolean deferVanillaDraw(Kind kind, boolean hand, boolean hasReplacement) {
+        return hasReplacement && (kind == Kind.TRANSLUCENT
+            || !hand && (kind == Kind.BEACON_TRANSLUCENT || kind == Kind.COPLANAR_MARKING));
     }
 
     /** Holds back a level draw the pack does not make itself, to draw it over the pack's image; returns whether it did. */
@@ -418,9 +447,14 @@ public final class EntityDraws {
             return known;
         }
         String path = GameTextures.path(texture);
+        if (horseMarking(path)) MARKINGS.add(texture);
         int[] ids = identify(path, entityIds, blockIds);
         IDENTIFIED.put(texture, ids);
         return ids;
+    }
+
+    static boolean horseMarking(String path) {
+        return path != null && path.startsWith("textures/entity/horse/horse_markings_") && path.endsWith(".png");
     }
 
     private static final Map<String, List<String>> BLOCK_ATLASES = Map.of(
