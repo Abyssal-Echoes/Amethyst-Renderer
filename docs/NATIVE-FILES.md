@@ -5,7 +5,7 @@ server JAR has none.
 
 | File | Origin | SHA-256 of the unpacked file |
 | --- | --- | --- |
-| `natives/windows-x64/dlss_bridge.dll` | Built from [src/native/windows](../src/native/windows) in this repository, with Visual C++ 14.44 | `1c8d0b6b9d478844c6aa33be819c8d38b2ed0a5fc60cf99f51fa0a766caa961c` |
+| `natives/windows-x64/dlss_bridge.dll` | Built from [src/native/windows](../src/native/windows) in this repository | shown on the page of each Build run, under Annotations |
 | `natives/windows-x64/nvngx_dlss.dll` | [NVIDIA DLSS SDK 310.9.1](https://github.com/NVIDIA/DLSS/blob/v310.9.1/lib/Windows_x86_64/rel/nvngx_dlss.dll), unchanged, signed by NVIDIA | `3975567b8943c53acce397f2b72380092f84f162d00b0d2c7d08a1025c563983` |
 | `natives/windows-x64/nvngx_dlssg.dll` | [NVIDIA DLSS SDK 310.9.1](https://github.com/NVIDIA/DLSS/blob/v310.9.1/lib/Windows_x86_64/rel/nvngx_dlssg.dll), unchanged, signed by NVIDIA | `ff6e90eb78b827927dff5b4ecc6b1c870c2e9bca29ed9f48c7d348cc9e170b82` |
 | `natives/windows-x64/amd_fidelityfx_vk.dll` | [AMD FidelityFX SDK 1.1.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v1.1.4/PrebuiltSignedDLL/amd_fidelityfx_vk.dll), unchanged, signed by AMD | `a1624cc4238fef046f30c4d80ce3f47be63fc5f5373f49e3ee9edb9960f54c78` |
@@ -19,8 +19,9 @@ server JAR has none.
 
 1. `tools/fetch-sdks.ps1` downloads the SDKs from the repositories above, each at a fixed commit. It stops the build if a
    bundled third-party file is not the publisher's file, byte for byte.
-2. `tools/build-upscale.bat` builds `dlss_bridge.dll` from the sources here. The run says whether the result is the same
-   file as the one in this repository. The JARs always get the one built in the run.
+2. `tools/build-upscale.bat` builds `dlss_bridge.dll` from the sources here. The JARs always get the one built in the
+   run, not the copy in this repository, which is for local builds. The same sources and compiler version give the same
+   file, byte for byte. The run shows its SHA-256 and the compiler version.
 3. Gradle builds and tests the JARs for each game version.
 4. The run lists the SHA-256 checksums of the JARs and signs a build attestation for them.
 

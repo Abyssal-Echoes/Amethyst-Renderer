@@ -89,6 +89,8 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // The shader caches only accept a folder's real path. The system's temporary folder can be a short one (RUNNER~1).
+    systemProperty 'java.io.tmpdir', temporaryDir.canonicalPath
     testLogging {
         events 'failed'
         exceptionFormat 'full'

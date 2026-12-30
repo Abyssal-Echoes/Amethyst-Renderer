@@ -13,7 +13,8 @@ for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio
 if not defined VSDIR echo The Visual Studio C++ tools %TOOLS% are not installed. & exit /b 1
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=%TOOLS% >nul || exit /b 1
 if exist "%SDK%\vulkan\include" (set "VULKAN=%SDK%\vulkan\include") else set "VULKAN=%VULKAN_SDK%\Include"
-echo Visual C++ tools %VCToolsVersion%
+for /f "tokens=*" %%i in ('cl 2^>^&1 ^| findstr /r "19\.[0-9]"') do echo %%i
+echo Visual C++ tools %VCToolsVersion%, Windows SDK %WindowsSDKVersion:\=%
 if not exist "%OUT%" mkdir "%OUT%"
 pushd "%OUT%"
 cl /nologo /Brepro /LD /EHsc /MT /O2 /W3 /std:c++17 /DNDEBUG /I"%SDK%\dlss\include" /I"%SDK%\ffx\ffx-api\include" /I"%SDK%\intel\inc" /I"%VULKAN%" ^

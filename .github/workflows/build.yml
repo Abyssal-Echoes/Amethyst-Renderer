@@ -24,16 +24,19 @@ jobs:
         shell: pwsh
         run: tools/fetch-sdks.ps1 build/sdk/fetched
       - name: Build dlss_bridge.dll
-        shell: cmd
-        run: tools\build-upscale.bat build\sdk\fetched
+        shell: pwsh
+        run: |
+          tools/build-upscale.bat build/sdk/fetched 2>&1 | Tee-Object bridge.log
+          exit $LASTEXITCODE
       - name: Compare it with the one in the repository
         shell: pwsh
         run: |
           $file = 'src/main/resources/natives/windows-x64/dlss_bridge.dll'
           $built = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          $tools = (Select-String -Path bridge.log -Pattern '19\.\d', 'Visual C\+\+ tools').Line -join ', '
           git diff --quiet -- $file
-          if ($LASTEXITCODE) { "::warning title=dlss_bridge.dll::Built $built, which is not the file in the repository. The jars get the one built here." }
-          else { "::notice title=dlss_bridge.dll::Built $built, the same file as in the repository." }
+          $same = if ($LASTEXITCODE) { 'not the file in the repository, which another version of the compiler built' } else { 'the same file as in the repository' }
+          "::notice title=dlss_bridge.dll::SHA-256 $built, $same. $tools"
           exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -64,6 +67,15 @@ jobs:
       - name: Build and test
         shell: pwsh
         run: ./gradlew.bat build --no-daemon --console=plain "-Pminecraft=${{ matrix.minecraft }}"
+      - name: Name the tests that failed
+        if: failure()
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem build/test-results/test/*.xml -ErrorAction Ignore) {
+            foreach ($case in Select-Xml -Path $file -XPath '//testcase[failure]') {
+              "::error title=$($case.Node.classname.Split('.')[-1]).$($case.Node.name)::$(($case.Node.failure.message -split "`n")[0])"
+            }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jars-${{ matrix.minecraft }}
