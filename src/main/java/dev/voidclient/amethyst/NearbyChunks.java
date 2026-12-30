@@ -2,6 +2,8 @@ package dev.voidclient.amethyst;
 
 import dev.voidclient.amethyst.worldgen.QuietThreads;
 import dev.voidclient.amethyst.worldgen.ScratchGeneration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
@@ -33,6 +35,9 @@ final class NearbyChunks implements AutoCloseable {
     private final VoxelIngest voxels;
     private final SavedTerrainImport saved;
     private final Set<Long> taken = ConcurrentHashMap.newKeySet();
+    /** Squares with chunks the save has yet to give, and when to ask for them again. */
+    private final Map<Long, Long> later = new HashMap<>();
+    private static final long ASK_AGAIN_NANOS = 500_000_000L;
     private volatile boolean closed;
     private volatile int workers;
     private int centerX;
@@ -73,6 +78,8 @@ final class NearbyChunks implements AutoCloseable {
 
     /** The nearest square with chunks that are still estimated, or null. */
     private synchronized ChunkPos next() {
+        long now = System.nanoTime();
+        later.entrySet().removeIf(entry -> now - entry.getValue() >= 0 && taken.remove(entry.getKey()));
         ChunkPos best = null;
         long nearest = (long) radius * radius;
         int reach = radius / SIDE + 1;
@@ -131,8 +138,12 @@ final class NearbyChunks implements AutoCloseable {
         } catch (RuntimeException exception) {
             if (!closed) LoggerFactory.getLogger("Amethyst Renderer").warn("Could not preview the chunks at {}, {}", minX, minZ, exception);
         }
-        // Asked again once the save has been read.
-        if (waits[0]) taken.remove(square.pack());
+        // Asked again once the save has been read. Asked at once, the threads went around in circles until then.
+        if (waits[0]) {
+            synchronized (this) {
+                later.put(square.pack(), System.nanoTime() + ASK_AGAIN_NANOS);
+            }
+        }
         while (!closed && voxels.store.pending() > 256) Thread.sleep(20L);
     }
 

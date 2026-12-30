@@ -17,6 +17,7 @@
     "MaterialRuleContextMixin",
     "PerlinVolumeMixin",
     "SmearedPerlinVolumeMixin",
+    "BiomeSearchMixin",
     "AquiferMixin",
     "TerrainFillMixin",
     "ClientChunkCacheMixin",

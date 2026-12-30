@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
@@ -25,6 +26,7 @@ import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.world.level.ChunkPos;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -189,14 +191,30 @@ final class VoxelLod implements AutoCloseable {
         return builds > 0;
     }
 
-    /** Chooses the units to draw and queues the outdated ones, the most visible first. */
+    /** The parts of a plan still to do. Done in one go, a plan was the longest frame of every tenth of a second. */
+    private final ArrayDeque<Runnable> planning = new ArrayDeque<>();
+
+    boolean planning() {
+        return !planning.isEmpty();
+    }
+
+    /** Goes on with the plan, for {@code nanos} or one part of it. */
+    void continuePlan(long nanos) {
+        long end = System.nanoTime() + nanos;
+        while (!planning.isEmpty()) {
+            planning.poll().run();
+            if (System.nanoTime() >= end) return;
+        }
+    }
+
+    /**
+     * Chooses the units to draw and queues the outdated ones, the most visible first, in parts that
+     * {@link #continuePlan} runs.
+     */
     void plan(VoxelStore store, HorizonRenderer.LoadedChunks present, HorizonRenderer.LoadedChunks loaded,
             double cameraX, double cameraZ, int near,
             int far, long now, LodMesher.BiomeLookup biomes, TerrainShapes shapes,
             HorizonView view, double cameraY) {
-        leaves.clear();
-        centerX = cameraX;
-        centerZ = cameraZ;
         var settledBefore = settling;
         settling = new HashMap<>();
         int top = VoxelData.LEVELS - 1;
@@ -211,6 +229,19 @@ final class VoxelLod implements AutoCloseable {
                     wanted);
             }
         }
+        planning.clear();
+        planning.add(() -> planUnits(wanted, store, present, loaded, cameraX, cameraZ, near, reach, now, biomes, shapes,
+            view, cameraY, centerChunkX, centerChunkZ));
+    }
+
+    private void planUnits(ArrayList<Key> wanted, VoxelStore store, HorizonRenderer.LoadedChunks present,
+            HorizonRenderer.LoadedChunks loaded, double cameraX, double cameraZ, int near, double reach, long now,
+            LodMesher.BiomeLookup biomes, TerrainShapes shapes, HorizonView view, double cameraY, int centerChunkX,
+            int centerChunkZ) {
+        int top = VoxelData.LEVELS - 1;
+        leaves.clear();
+        centerX = cameraX;
+        centerZ = cameraZ;
         int appearance = LodModels.generation();
         int detail = GraphicsProfiles.surfaceDetail();
         Function<Key, Unit> aim = key -> {
@@ -249,6 +280,13 @@ final class VoxelLod implements AutoCloseable {
         for (var unit : drawn) {
             if (!chosen.contains(unit.key)) requested.add(unit.key);
         }
+        orderDrawn();
+        planning.add(() -> planBuilds(aim, requested, store, now, biomes, view, cameraX, cameraY, cameraZ));
+    }
+
+    private void planBuilds(Function<Key, Unit> aim, HashSet<Key> requested, VoxelStore store, long now,
+            LodMesher.BiomeLookup biomes, HorizonView view, double cameraX, double cameraY, double cameraZ) {
+        int top = VoxelData.LEVELS - 1;
         var ready = new ArrayList<Unit>();
         var first = new HashSet<Key>();
         for (var key : requested) {
@@ -266,7 +304,6 @@ final class VoxelLod implements AutoCloseable {
             }
             if (!waits && isReady(leaf, now)) ready.add(leaf);
         }
-        orderDrawn();
         var iterator = units.values().iterator();
         while (iterator.hasNext()) {
             var unit = iterator.next();
@@ -642,12 +679,13 @@ final class VoxelLod implements AutoCloseable {
             if (mesh.count() == 0) {
                     continue;
             }
-            int bytes = result.cells.quads.length * Integer.BYTES;
+            var quads = result.cells.takeQuads();
+            int bytes = quads.length * Integer.BYTES;
             if (staging == null || staging.capacity() < bytes) {
                 staging = ByteBuffer.allocateDirect(Math.max(bytes, 1 << 20)).order(ByteOrder.nativeOrder());
             }
             staging.clear();
-            staging.asIntBuffer().put(result.cells.quads);
+            staging.asIntBuffer().put(quads);
             staging.limit(bytes);
             if (first) unit.appeared = now;
             unit.buffer = takeBuffer(bytes);
@@ -742,13 +780,13 @@ final class VoxelLod implements AutoCloseable {
     }
 
     /** The level of the finest drawn unit next to a unit's side, or a large number when none is drawn there. */
-    private static int levelAt(Set<Key> present, Key key, int dx, int dz) {
+    private static int levelAt(LongOpenHashSet[] present, Key key, int dx, int dz) {
         int size = VoxelData.UNIT << key.level();
         long x = (long) key.x() * size + (dx > 0 ? size : dx < 0 ? -1 : 0);
         long z = (long) key.z() * size + (dz > 0 ? size : dz < 0 ? -1 : 0);
         for (int level = 0; level < key.level; level++) {
             int s = VoxelData.UNIT << level;
-            if (present.contains(new Key(level, (int) Math.floorDiv(x, s), (int) Math.floorDiv(z, s)))) {
+            if (present[level].contains(ChunkPos.pack((int) Math.floorDiv(x, s), (int) Math.floorDiv(z, s)))) {
                 return level;
             }
         }
@@ -757,8 +795,9 @@ final class VoxelLod implements AutoCloseable {
 
     // Only the chosen neighbors affect edge masks and ordering, so compute them at plan time.
     private void orderDrawn() {
-        var present = new HashSet<Key>();
-        for (var unit : drawn) present.add(unit.key);
+        var present = new LongOpenHashSet[VoxelData.LEVELS];
+        for (int level = 0; level < present.length; level++) present[level] = new LongOpenHashSet();
+        for (var unit : drawn) present[unit.key.level].add(ChunkPos.pack(unit.key.x, unit.key.z));
         for (var unit : drawn) {
             var key = unit.key;
             unit.hiddenEdges = (levelAt(present, key, 0, -1) < key.level() ? 0 : 1)
@@ -1210,6 +1249,7 @@ final class VoxelLod implements AutoCloseable {
             unit.target = null;
             release(unit);
         }
+        planning.clear();
         pending.clear();
         units.clear();
         leaves.clear();

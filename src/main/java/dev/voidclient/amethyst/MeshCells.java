@@ -17,8 +17,10 @@ final class MeshCells {
     private static final int GROUPS = COUNT + 1;
     private static final int WIDTH = VoxelData.UNIT / SIDE;
 
-    /** The mesh's faces in their new order. */
-    final int[] quads;
+    /** The mesh's faces in their new order, until they are uploaded. */
+    int[] quads;
+    /** The heights of the downward and upward faces, the only part of the faces needed after that. */
+    private final int[] planes;
     /** Where each group of each direction starts: the faces of several squares, then those of each square. */
     private final int[] starts = new int[6 * GROUPS + 1];
     /** The squares with faces of their own in each direction, one bit each. */
@@ -65,6 +67,15 @@ final class MeshCells {
         // See-through faces blend in the order they were made.
         System.arraycopy(from, solid * LodMesher.QUAD_INTS, quads, solid * LodMesher.QUAD_INTS,
             from.length - solid * LodMesher.QUAD_INTS);
+        planes = new int[mesh.starts()[2]];
+        for (int i = 0; i < planes.length; i++) planes[i] = plane(quads, i, level);
+    }
+
+    /** Hands over the faces to upload. Kept, those of the whole horizon took hundreds of megabytes. */
+    int[] takeQuads() {
+        var taken = quads;
+        quads = null;
+        return taken;
     }
 
     /** The height of a downward or upward face, in blocks above the world's floor. Slopes may be seen from below. */
@@ -96,7 +107,7 @@ final class MeshCells {
                 int low = starts[direction * GROUPS + group], high = starts[direction * GROUPS + group + 1];
                 while (low < high) {
                     int middle = low + high >>> 1;
-                    int plane = plane(quads, middle, level);
+                    int plane = planes[middle];
                     if (direction == 0 ? plane > height - 1 : plane < height + 2) low = middle + 1;
                     else high = middle;
                 }

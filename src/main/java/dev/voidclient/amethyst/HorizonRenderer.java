@@ -522,13 +522,17 @@ public final class HorizonRenderer implements AutoCloseable {
         int near = Minecraft.getInstance().options.getEffectiveRenderDistance();
         int far = GraphicsProfiles.horizonDistance();
         try {
-            if (now >= nextPlan) {
+            if (lod.planning() || now >= nextPlan) profiler.push("distantPlan");
+            if (lod.planning()) {
+                lod.continuePlan(planShare(now));
+                profiler.pop();
+            } else if (now >= nextPlan) {
                 nextPlan = now + PLAN_INTERVAL;
-                profiler.push("distantPlan");
                 var drawn = drawable(current.level);
                 var source = current.level.getChunkSource();
                 lod.plan(current.voxels.store, source::hasChunk, drawn, camera.pos.x, camera.pos.z,
                     near, far, now, current.voxels, current.background.shapes(), view, camera.pos.y);
+                if (System.nanoTime() - now < planShare(now)) lod.continuePlan(planShare(now));
                 profiler.pop();
             }
             if (now - nextCoverage >= 0) {
@@ -558,6 +562,11 @@ public final class HorizonRenderer implements AutoCloseable {
             prepareDraw(camera, near, far);
             profiler.pop();
         }
+    }
+
+    /** How long a frame may plan: a twentieth of it, so that at low frame rates a plan is done in one or two. */
+    private long planShare(long now) {
+        return Math.clamp((now - lastFrame) / 20, 100_000L, 5_000_000L);
     }
 
     /** Fluids and effects such as blindness hide everything far away. */
