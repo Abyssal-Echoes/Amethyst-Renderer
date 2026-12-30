@@ -51,6 +51,8 @@ public final class GraphicsProfiles {
         /** Null means Fast. Applies on the next resource reload. */
         String textureSampling;
         int surfaceDetail = 1;
+        /** Draw the settings as a plain list, with values on the right. */
+        boolean legacyMenu;
         boolean distantTrees = true;
         /** Ask servers for distant terrain. Null, as in older files, means on. */
         Boolean serverTerrain;
@@ -149,6 +151,15 @@ public final class GraphicsProfiles {
 
     public static void setTextureSampling(String mode) {
         STATE.textureSampling = "fast".equals(mode) ? null : mode;
+        save();
+    }
+
+    static boolean legacyMenu() {
+        return STATE.legacyMenu;
+    }
+
+    static void legacyMenu(boolean enabled) {
+        STATE.legacyMenu = enabled;
         save();
     }
 

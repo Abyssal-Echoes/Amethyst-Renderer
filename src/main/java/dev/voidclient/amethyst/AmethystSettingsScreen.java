@@ -19,13 +19,14 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntUnaryOperator;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.SharedConstants;
 import net.minecraft.ChatFormatting;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.VideoSettingsScreen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -54,6 +55,10 @@ public final class AmethystSettingsScreen extends Screen {
     static final int DIM = 0xFFB4A9C6;
     static final int GOOD = 0xFF6EE7B7;
     static final int WARN = 0xFFFBBF6A;
+    /** Rows of the legacy menu let the world show through. */
+    private static final int LEGACY_ROW = 0xA0080610;
+    private static final int LEGACY_HOVER = 0xD0201830;
+    private static final int LEGACY_HEIGHT = 18;
 
     /** The logo as pixels. H edge highlight, T top, E front edge, L and l left faces, R and r right faces, S sparkle. */
     private static final String[] LOGO = {
@@ -126,7 +131,16 @@ public final class AmethystSettingsScreen extends Screen {
     private Page page = Page.GENERAL;
     private Scope scope;
     private Control dragged;
+    /** Where the page scrolls to, and where it is on the way there. */
     private int scroll;
+    private float scrolled;
+    private int view;
+    /** The plain list look, read once a frame. */
+    private boolean legacy;
+    /** While search draws the pages, only rows that match are drawn. */
+    private boolean filtering;
+    /** Counts the rows search found. */
+    private int matched;
     private int contentHeight;
     private int clipX0;
     private int clipY0;
@@ -158,6 +172,10 @@ public final class AmethystSettingsScreen extends Screen {
             // The selected pack's own options.
             screen.page = Page.SHADERS;
             screen.optionsOnOpen = true;
+            return screen;
+        }
+        if (name.startsWith("FIND:")) {
+            screen.setQuery(name.substring(5));
             return screen;
         }
         screen.page = Page.valueOf(name.toUpperCase(Locale.ROOT));
@@ -192,6 +210,10 @@ public final class AmethystSettingsScreen extends Screen {
 
     @Override
     public void onClose() {
+        leaveTo(parent);
+    }
+
+    private void leaveTo(Screen next) {
         // What the game's own video screen does when it closes: the fullscreen mode, saving, and new textures
         // when mipmaps or filtering changed.
         var options = minecraft.options;
@@ -206,7 +228,7 @@ public final class AmethystSettingsScreen extends Screen {
             minecraft.updateMaxMipLevel(options.mipmapLevels().get());
             minecraft.delayTextureReload();
         }
-        minecraft.gui.setScreen(parent);
+        minecraft.gui.setScreen(next);
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -215,7 +237,11 @@ public final class AmethystSettingsScreen extends Screen {
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fillGradient(0, 0, width, height, SCRIM, 0xC0140A24);
+        if (GraphicsProfiles.legacyMenu()) {
+            graphics.fill(0, 0, width, height, 0x50000000);
+        } else {
+            graphics.fillGradient(0, 0, width, height, SCRIM, 0xC0140A24);
+        }
     }
 
     @Override
@@ -242,23 +268,28 @@ public final class AmethystSettingsScreen extends Screen {
     private void drawPanel(GuiGraphicsExtractor graphics) {
         int x0 = layout.left(), y0 = layout.top(), x1 = layout.right(), y1 = layout.bottom();
         int divider = x0 + layout.sidebar();
-        rounded(graphics, x0 - 1, y0 - 1, x1 + 1, y1 + 1, PANEL_EDGE);
-        rounded(graphics, x0, y0, x1, y1, PANEL);
-        graphics.fillGradient(x0, y0, x1, y0 + 34, 0xFF271E38, 0xFF211A30);
-        graphics.fill(x0, y0 + 34, x1, y0 + 35, PANEL_EDGE);
-
-        clipX0 = divider + 1;
-        clipY0 = y0 + 35;
-        clipX1 = x1;
-        clipY1 = y1 - 29;
-        drawHeader(graphics, x0, y0, x1);
-        drawSidebar(graphics, x0, clipY0, divider, y1);
+        legacy = GraphicsProfiles.legacyMenu();
+        if (legacy) {
+            clipX0 = divider + 4;
+            clipY0 = y0 + 26;
+            clipX1 = x1;
+            clipY1 = y1 - 25;
+            drawSearch(graphics, x0, y0, x1 - 90);
+            button(graphics, x1 - 86, y0, x1, y0 + 22, "Modern menu", false,
+                (mx, my) -> GraphicsProfiles.legacyMenu(false));
+            drawLegacySidebar(graphics, x0, clipY0, divider, y1);
+        } else {
+            drawModernFrame(graphics, x0, y0, x1, y1, divider);
+        }
         int startOfContent = drawing.size();
         scroll = Math.clamp(scroll, 0, maxScroll());
+        scrolled += (scroll - scrolled) * Math.min(1.0F, frameSeconds * 20.0F);
+        if (Math.abs(scroll - scrolled) < 0.5F) scrolled = scroll;
+        view = Math.round(scrolled);
         graphics.enableScissor(clipX0, clipY0, clipX1, clipY1);
-        int start = clipY0 + 8 - scroll;
+        int start = clipY0 + (legacy ? 0 : 8) - view;
         hoveredHelp = null;
-        int left = clipX0 + 9, right = clipX1 - 12;
+        int left = clipX0 + (legacy ? 0 : 9), right = clipX1 - (legacy ? 10 : 12);
         controlName = page.label;
         inContent = true;
         int end = !query.isBlank() ? drawResults(graphics, left, start, right) : switch (page) {
@@ -274,7 +305,7 @@ public final class AmethystSettingsScreen extends Screen {
         };
         inContent = false;
         graphics.disableScissor();
-        contentHeight = end + scroll - clipY0 + 4;
+        contentHeight = end + view - clipY0 + 4;
         scroll = Math.min(scroll, maxScroll());
         drawFooter(graphics, divider, clipY1, x1, y1);
         firstContent = startOfContent;
@@ -295,6 +326,25 @@ public final class AmethystSettingsScreen extends Screen {
         if (lastFrame - hoverStart > 450_000_000L && focus < 0 && dragged == null && !searching) drawHelp(graphics);
     }
 
+    private void drawModernFrame(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int divider) {
+        rounded(graphics, x0 - 1, y0 - 1, x1 + 1, y1 + 1, PANEL_EDGE);
+        rounded(graphics, x0, y0, x1, y1, PANEL);
+        graphics.fillGradient(x0, y0, x1, y0 + 34, 0xFF271E38, 0xFF211A30);
+        graphics.fill(x0, y0 + 34, x1, y0 + 35, PANEL_EDGE);
+
+        clipX0 = divider + 1;
+        clipY0 = y0 + 35;
+        clipX1 = x1;
+        clipY1 = y1 - 29;
+        drawHeader(graphics, x0, y0, x1);
+        drawSidebar(graphics, x0, clipY0, divider, y1);
+    }
+
+    private void toTop() {
+        scroll = 0;
+        scrolled = 0.0F;
+    }
+
     private int maxScroll() {
         return Math.max(0, contentHeight - (clipY1 - clipY0));
     }
@@ -303,7 +353,7 @@ public final class AmethystSettingsScreen extends Screen {
         int length = clipY1 - clipY0 - 8;
         int thumb = Math.max(18, length * (clipY1 - clipY0) / contentHeight);
         int travel = Math.max(1, length - thumb);
-        int top = clipY0 + 4 + travel * scroll / maxScroll();
+        int top = clipY0 + 4 + travel * Math.min(view, maxScroll()) / maxScroll();
         int x = clipX1 - 7;
         boolean hover = inside(x - 3, clipY0, clipX1, clipY1, true);
         rounded(g, x, clipY0 + 4, x + 3, clipY1 - 4, PANEL_EDGE);
@@ -316,6 +366,7 @@ public final class AmethystSettingsScreen extends Screen {
             }
             public void drag(double mx, double my) {
                 scroll = Math.clamp(Math.round((my - clipY0 - 4 - handle) * maxScroll() / travel), 0, maxScroll());
+                scrolled = scroll;
             }
         });
     }
@@ -328,6 +379,11 @@ public final class AmethystSettingsScreen extends Screen {
         int right = x1 - 9;
         int searchX = Math.max(x0 + (x1 - x0 >= 400 ? 153 : 101), right - 6 - Math.min(216, (x1 - x0) * 2 / 5));
         int searchEnd = right;
+        drawSearch(g, searchX, y + 6, searchEnd);
+    }
+
+    private void drawSearch(GuiGraphicsExtractor g, int searchX, int top, int searchEnd) {
+        int y = top - 6;
         rounded(g, searchX, y + 6, searchEnd, y + 28, searching ? ACCENT : CONTROL);
         rounded(g, searchX + 1, y + 7, searchEnd - 1, y + 27, SIDEBAR);
         icon(g, searchX + 7, y + 12, 9, searching ? ACCENT_LIGHT : MUTED);
@@ -351,7 +407,39 @@ public final class AmethystSettingsScreen extends Screen {
             controlName = "Clear search";
             hit(searchEnd - 19, y + 6, searchEnd, y + 28, false, (mx, my) -> clearSearch());
         }
+    }
 
+    /** The legacy menu's pages: plain names in one dark column. */
+    private void drawLegacySidebar(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1) {
+        g.fill(x0, y0, x1, y1, LEGACY_ROW);
+        CrystalIcon.draw(g, x0 + 4, y0 + 3, 18);
+        g.text(font, font.plainSubstrByWidth("Amethyst", x1 - x0 - 28), x0 + 26, y0 + 4, TEXT, false);
+        g.text(font, font.plainSubstrByWidth(version(), x1 - x0 - 28), x0 + 26, y0 + 14, MUTED, false);
+        int y = y0 + 27;
+        var pages = Page.values();
+        int spacing = Math.clamp((y1 - y - 4) / (pages.length + 1), 12, 18);
+        for (var entry : pages) {
+            boolean selected = entry == page && query.isBlank();
+            boolean hover = inside(x0, y, x1, y + spacing, false);
+            if (selected || hover) g.fill(x0, y, x1, y + spacing, selected ? LEGACY_HOVER : LEGACY_ROW);
+            if (selected) g.fill(x1 - 2, y, x1, y + spacing, ACCENT);
+            g.text(font, entry.label, x0 + 8, y + (spacing - 8) / 2, selected || hover ? TEXT : ACCENT_LIGHT, false);
+            controlName = entry.label + " settings";
+            hit(x0, y, x1, y + spacing, false, (mx, my) -> openPage(entry));
+            y += spacing;
+        }
+        int top = y1 - spacing - 2;
+        boolean hover = inside(x0, top, x1, top + spacing, false);
+        String own = "Minecraft's menu >";
+        g.text(font, font.width(own) > x1 - x0 - 12 ? "Minecraft >" : own, x0 + 8, top + (spacing - 8) / 2,
+            hover ? TEXT : MUTED, false);
+        controlName = "Open Minecraft's video settings";
+        hit(x0, top, x1, top + spacing, false, (mx, my) -> openVanilla());
+    }
+
+    /** Minecraft's own Video Settings, which has a button back to this screen. */
+    private void openVanilla() {
+        leaveTo(new VideoSettingsScreen(parent, minecraft, minecraft.options));
     }
 
     // Nine-pixel symbols are independent of the selected language and resource pack font.
@@ -411,11 +499,17 @@ public final class AmethystSettingsScreen extends Screen {
     }
 
     private void drawFooter(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1) {
-        g.fill(x0 + 1, y0, x1, y1, 0xFF1C1729);
-        g.fill(x0 + 1, y0, x1, y0 + 1, PANEL_EDGE);
+        if (legacy) {
+            y0 += 1;
+            y1 += 4;
+        } else {
+            g.fill(x0 + 1, y0, x1, y1, 0xFF1C1729);
+            g.fill(x0 + 1, y0, x1, y0 + 1, PANEL_EDGE);
+        }
         boolean saved = lastFrame - GraphicsProfiles.lastSaved() < 1_800_000_000L;
         String hint = saved ? "Settings saved" : footerHint();
-        int room = x1 - x0 - 103;
+        int room = x1 - x0 - (legacy ? 103 : 191);
+        if (room < 70 && !saved) hint = "";
         if (font.width(hint) > room) {
             var lines = font.split(Component.literal(hint), room);
             for (int i = 0; i < Math.min(2, lines.size()); i++) {
@@ -424,7 +518,11 @@ public final class AmethystSettingsScreen extends Screen {
         } else {
             g.text(font, hint, x0 + 10, y0 + 11, saved ? GOOD : MUTED, false);
         }
-        button(g, x1 - 84, y0 + 5, x1 - 9, y1 - 4, "Done", true, (mx, my) -> onClose());
+        if (!legacy) {
+            button(g, x1 - 172, y0 + 5, x1 - 88, y1 - 4, "Legacy menu", false,
+                (mx, my) -> GraphicsProfiles.legacyMenu(true));
+        }
+        button(g, x1 - 84, y0 + 5, x1 - (legacy ? 0 : 9), y1 - 4, "Done", true, (mx, my) -> onClose());
     }
 
     private void openPage(Page next) {
@@ -463,7 +561,7 @@ public final class AmethystSettingsScreen extends Screen {
     private void setQuery(String text) {
         query = text;
         searchTerms = text.toLowerCase(Locale.ROOT).strip().split("\\s+");
-        scroll = 0;
+        toTop();
         hoverStart = lastFrame;
     }
 
@@ -504,6 +602,24 @@ public final class AmethystSettingsScreen extends Screen {
             hit(x, y, right, bottom, true, (mx, my) -> openPage(entry));
             y += 26;
         }
+        for (var entry : new Page[] {Page.TERRAIN, Page.GENERATION, Page.UPSCALING, Page.PERFORMANCE}) {
+            int from = y + (legacy ? 23 : 17);
+            int before = matched;
+            filtering = true;
+            int to = switch (entry) {
+                case TERRAIN -> drawTerrain(g, x, from, right);
+                case GENERATION -> drawGeneration(g, x, from, right);
+                case UPSCALING -> drawUpscaling(g, x, from, right);
+                default -> drawPerformance(g, x, from, right);
+            };
+            filtering = false;
+            if (matched > before) {
+                heading(g, x, y + 3, entry == Page.TERRAIN || entry == Page.UPSCALING
+                    ? entry.label + ", " + scope.label.toLowerCase(Locale.ROOT) : entry.label);
+                y = to;
+            }
+        }
+        if (matches(MENU_STYLE + " legacy modern")) y = menuStyleRow(g, x, heading(g, x, y + 3, "Menu"), right);
         int first = y;
         var options = minecraft.options;
         var all = new ArrayList<OptionInstance<?>>();
@@ -548,21 +664,13 @@ public final class AmethystSettingsScreen extends Screen {
             "Distant land and water. Past 2,048 chunks only the shape of the land.", Setting.DISTANT_TERRAIN,
             DISTANT_STEPS.length - 1, AmethystSettingsScreen::distantIndex, index -> DISTANT_STEPS[index]);
         int quality = GraphicsProfiles.surfaceDetail();
-        y = heading(graphics, x0, y + 2, "Distant detail");
-        controlName = "Distant detail";
-        y += segmented(graphics, x0, y, x1, new String[] {"Fast", "Balanced", "Detailed"}, quality, -1,
-            true, GraphicsProfiles::surfaceDetail) + 5;
-        String help = switch (quality) {
+        y = choice(graphics, x0, y + 2, x1, "Distant detail", switch (quality) {
             case 0 -> "Simpler terrain and no preview trees for lower GPU load.";
             case 2 -> "Sharper shores and biome edges. Layered crowns and block textures extend farther.";
             default -> "Block textures up close. Forests merge into simpler patches farther away.";
-        };
-        for (var line : font.split(Component.literal(help), x1 - x0 - 4)) {
-            graphics.text(font, line, x0 + 2, y, MUTED, false);
-            y += 11;
-        }
+        }, new String[] {"Fast", "Balanced", "Detailed"}, quality, true, GraphicsProfiles::surfaceDetail);
         boolean trees = GraphicsProfiles.distantTrees();
-        y = toggleRow(graphics, x0, y + 6, x1, "Distant trees",
+        y = toggleRow(graphics, x0, y, x1, "Distant trees",
             quality == 0 ? "Choose Balanced or Detailed to show trees on unexplored land."
                 : "Preview trees by biome. Explored chunks always use their saved blocks.",
             quality != 0 && trees, quality != 0, () -> GraphicsProfiles.distantTrees(!trees));
@@ -588,12 +696,16 @@ public final class AmethystSettingsScreen extends Screen {
             "Builds new chunks on all CPU cores. Applies to every singleplayer world.",
             parallel, true, () -> GraphicsProfiles.parallelGeneration(!parallel));
         var profile = GraphicsProfiles.active(minecraft);
+        if (filtering && profile != null && profile.singleplayer()) {
+            return generationToggles(graphics, x0, y, x1, profile);
+        }
         if (profile == null) {
             return notice(graphics, x0, y, x1, "No world open",
                 "Join a singleplayer world to pre-generate terrain or view its cache.", ACCENT_LIGHT);
         }
         if (!TerrainBatches.isVulkan()) return vulkanNotice(graphics, x0, y, x1);
         int far = GraphicsProfiles.horizonDistance();
+        if (filtering) return y;
         if (far == 0) {
             y = notice(graphics, x0, y, x1, "Distant terrain is off",
                 "Choose a radius on the Terrain page to start caching this dimension.", ACCENT_LIGHT);
@@ -656,15 +768,18 @@ public final class AmethystSettingsScreen extends Screen {
         y = heading(graphics, x0, y + 3, "Disk use in this dimension");
         y = statusRow(graphics, x0, y, x1, "Terrain shapes", disk == null ? "Measuring..." : bytes(disk.shapes()), TEXT);
         y = statusRow(graphics, x0, y, x1, "Detailed terrain", disk == null ? "Measuring..." : bytes(disk.detail()), TEXT);
-        if (profile.singleplayer()) {
-            y = toggleRow(graphics, x0, y + 3, x1, "Automatic generation",
-                "Follow the player in this save.",
-                automatic, true, () -> GraphicsProfiles.setBackgroundGeneration(profile.world(), !automatic));
-            y = toggleRow(graphics, x0, y, x1, "Full world generation",
-                "Writes real chunks to this save.",
-                full, true, () -> GraphicsProfiles.setFullGeneration(profile.world(), !full));
-        }
-        return y;
+        return profile.singleplayer() ? generationToggles(graphics, x0, y + 3, x1, profile) : y;
+    }
+
+    private int generationToggles(GuiGraphicsExtractor graphics, int x0, int y, int x1, GraphicsProfiles.Profile profile) {
+        boolean automatic = GraphicsProfiles.backgroundGeneration(profile.world());
+        boolean full = GraphicsProfiles.fullGeneration(profile.world());
+        y = toggleRow(graphics, x0, y, x1, "Automatic generation",
+            "Follow the player in this save.",
+            automatic, true, () -> GraphicsProfiles.setBackgroundGeneration(profile.world(), !automatic));
+        return toggleRow(graphics, x0, y, x1, "Full world generation",
+            "Writes real chunks to this save.",
+            full, true, () -> GraphicsProfiles.setFullGeneration(profile.world(), !full));
     }
 
     static String bytes(long value) {
@@ -735,19 +850,54 @@ public final class AmethystSettingsScreen extends Screen {
         for (var option : VideoSettingsScreenAccessor.amethyst$preferenceOptions(options)) {
             y = optionRow(graphics, x0, y, x1, option);
         }
-        return y;
+        y = menuStyleRow(graphics, x0, heading(graphics, x0, y + 4, "Menu"), x1);
+        button(graphics, x0, y + 2, x1, y + 20, "Open Minecraft's video settings", false, (mx, my) -> openVanilla());
+        return y + 24;
+    }
+
+    private static final String MENU_STYLE = "Menu style";
+
+    private int menuStyleRow(GuiGraphicsExtractor graphics, int x0, int y, int x1) {
+        String[] labels = {"Modern", "Legacy"};
+        return labelsRow(graphics, x0, y, x1, Component.literal(MENU_STYLE),
+            "Legacy shows every setting as a plain list.", labels, legacy ? 1 : 0, -1, true, 0,
+            index -> GraphicsProfiles.legacyMenu(index == 1), null);
     }
 
     private int drawQuality(GuiGraphicsExtractor graphics, int x0, int y, int x1) {
-        y = heading(graphics, x0, y, "Quality");
-        for (var option : VideoSettingsScreenAccessor.amethyst$qualityOptions(
-                minecraft.options)) {
+        var options = minecraft.options;
+        // The game's own list, sorted into groups. What a game version adds goes to the last one.
+        var rest = new ArrayList<>(Arrays.asList(VideoSettingsScreenAccessor.amethyst$qualityOptions(options)));
+        y = optionGroup(graphics, x0, y, x1, "Distance", rest, options.renderDistance(), options.simulationDistance(),
+            options.entityDistanceScaling(), options.cloudRange(), options.weatherRadius());
+        y = optionGroup(graphics, x0, y, x1, "Look", rest, options.ambientOcclusion(), options.cloudStatus(),
+            options.particles(), options.entityShadows(), options.cutoutLeaves(), options.improvedTransparency(),
+            options.biomeBlendRadius());
+        y = optionGroup(graphics, x0, y, x1, "Textures", rest, options.textureFiltering(), options.maxAnisotropyBit(),
+            options.mipmapLevels());
+        return optionGroup(graphics, x0, y, x1, "Other", rest, rest.toArray(OptionInstance<?>[]::new));
+    }
+
+    /** Draws the wanted options that are still in {@code rest}, and takes them out of it. */
+    private int optionGroup(GuiGraphicsExtractor graphics, int x0, int y, int x1, String title,
+            List<OptionInstance<?>> rest, OptionInstance<?>... wanted) {
+        boolean first = true;
+        for (var option : wanted) {
+            if (!rest.remove(option)) continue;
+            if (first) y = heading(graphics, x0, y, title);
+            first = false;
             y = optionRow(graphics, x0, y, x1, option);
         }
-        return y;
+        return first ? y : y + 4;
     }
 
     private int heading(GuiGraphicsExtractor graphics, int x0, int y, String text) {
+        if (filtering) return y;
+        if (legacy) {
+            graphics.fill(x0, y, clipX1 - 10, y + LEGACY_HEIGHT, LEGACY_HOVER);
+            graphics.text(font, text, x0 + 6, y + 5, ACCENT, false);
+            return y + LEGACY_HEIGHT + 2;
+        }
         graphics.text(font, text, x0 + 2, y + 2, ACCENT_LIGHT, false);
         return y + 14;
     }
@@ -766,15 +916,19 @@ public final class AmethystSettingsScreen extends Screen {
         controlName = title + " " + text;
         int controlWidth = Math.clamp((x1 - x0) * 9 / 20, 108, 208);
         int cx1 = x1 - 9;
-        boolean stacked = font.width(title) > x1 - x0 - controlWidth - 26;
+        boolean stacked = !legacy && font.width(title) > x1 - x0 - controlWidth - 26;
         if (stacked) controlWidth = x1 - x0 - 18;
         int cx0 = cx1 - controlWidth;
-        int height = (slider ? 32 : 26) + (stacked ? 15 : 0);
-        int top = y + (stacked ? 15 : 0);
+        int height = legacy ? LEGACY_HEIGHT : (slider ? 32 : 26) + (stacked ? 15 : 0);
+        int top = y + (legacy ? -5 : stacked ? 15 : 0);
         boolean hover = inside(x0, y, x1, y + height, true);
-        rounded(graphics, x0, y, x1, y + height, hover ? CARD_HOVER : CARD);
-        graphics.text(font, font.plainSubstrByWidth(title, x1 - x0 - 18), x0 + 9,
-            y + (stacked ? 6 : (height - 8) / 2), enabled ? TEXT : DIM, false);
+        if (legacy) {
+            legacyRow(graphics, x0, y, x1, Component.literal(title), null, enabled);
+        } else {
+            rounded(graphics, x0, y, x1, y + height, hover ? CARD_HOVER : CARD);
+            graphics.text(font, font.plainSubstrByWidth(title, x1 - x0 - 18), x0 + 9,
+                y + (stacked ? 6 : (height - 8) / 2), enabled ? TEXT : DIM, false);
+        }
         if (hover) {
             var tooltip = access.amethyst$tooltip().apply(value);
             hoveredHelp = tooltip == null ? null
@@ -784,7 +938,8 @@ public final class AmethystSettingsScreen extends Screen {
             int steps = values instanceof OptionInstance.IntRangeBase ints
                 ? Math.max(1, ints.maxInclusive() - ints.minInclusive()) : 100;
             int index = (int) Math.round(range.toSliderValue(value) * steps);
-            slider(graphics, cx0, top + 5, cx1, text, index, steps, false, enabled, new IntConsumer() {
+            if (legacy) controlName = title;
+            slider(graphics, cx0, top + 5, legacy ? x1 : cx1, text, index, steps, false, enabled, new IntConsumer() {
                 @Override
                 public void accept(int chosen) {
                     T next = range.fromSliderValue(chosen / (double) steps);
@@ -833,7 +988,14 @@ public final class AmethystSettingsScreen extends Screen {
             List<T> list = cycle.valueListSupplier().getSelectedList();
             Consumer<T> choose = chosen -> GameGui.choose(cycle, option, chosen);
             int cy = top + 6;
-            if (value instanceof Boolean on) {
+            if (legacy && value instanceof Boolean on) {
+                checkbox(graphics, x0, y, x1, on, enabled, () -> choose.accept((T) Boolean.valueOf(!on)));
+            } else if (legacy) {
+                legacyValue(graphics, x0, y, x1, text, false, enabled, direction -> {
+                    int at = list.indexOf(value);
+                    choose.accept(list.get(Math.floorMod((at < 0 ? 0 : at) + direction, list.size())));
+                });
+            } else if (value instanceof Boolean on) {
                 drawSwitch(graphics, cx1, cy, title, on, enabled, () -> choose.accept((T) Boolean.valueOf(!on)));
                 if (enabled) expandLastHit(x0, y, x1, y + height);
             } else if (list.size() <= 3 && fits(access, title, list, controlWidth)) {
@@ -847,8 +1009,103 @@ public final class AmethystSettingsScreen extends Screen {
                 });
             }
         }
-        return y + height + 4;
+        return y + height + (legacy ? 0 : 4);
     }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Rows of the legacy menu: a name on the left, its value on the right, the description by the mouse
+
+    private boolean legacyRow(GuiGraphicsExtractor graphics, int x0, int y, int x1, Component title, String help,
+            boolean enabled) {
+        boolean hover = inside(x0, y, x1, y + LEGACY_HEIGHT, true);
+        graphics.fill(x0, y, x1, y + LEGACY_HEIGHT, hover ? LEGACY_HOVER : LEGACY_ROW);
+        graphics.text(font, title, x0 + 6, y + 5, enabled ? TEXT : DIM, false);
+        if (hover && help != null) hoveredHelp = Component.literal(help);
+        return hover;
+    }
+
+    private void checkbox(GuiGraphicsExtractor graphics, int x0, int y, int x1, boolean on, boolean enabled,
+            Runnable flip) {
+        int color = !enabled ? DIM : on ? ACCENT : TEXT;
+        graphics.outline(x1 - 16, y + 4, 10, 10, color);
+        if (on) graphics.fill(x1 - 14, y + 6, x1 - 8, y + 12, color);
+        if (enabled) hit(x0, y, x1, y + LEGACY_HEIGHT, true, (mx, my) -> flip.run());
+    }
+
+    /** A value that a click on its row steps through; the arrow on its left, shown under the mouse, goes back. */
+    private void legacyValue(GuiGraphicsExtractor graphics, int x0, int y, int x1, String value, boolean muted,
+            boolean enabled, IntConsumer step) {
+        String shown = font.plainSubstrByWidth(value, (x1 - x0) / 2);
+        int right = x1 - 6, left = right - font.width(shown);
+        boolean hover = enabled && inside(x0, y, x1, y + LEGACY_HEIGHT, true);
+        if (hover) {
+            boolean back = mouseX >= left - 14 && mouseX < left;
+            graphics.text(font, "<", left - 10, y + 5, back ? TEXT : MUTED, false);
+        }
+        graphics.text(font, shown, left, y + 5, !enabled ? DIM : muted ? MUTED : hover ? ACCENT_LIGHT : TEXT, false);
+        if (!enabled) return;
+        hit(x0, y, x1, y + LEGACY_HEIGHT, true, new Control() {
+            @Override
+            public void press(double mx, double my) {
+                step.accept(mx >= left - 14 && mx < left ? -1 : 1);
+            }
+
+            @Override
+            public boolean scroll(int direction) {
+                step.accept(direction);
+                return true;
+            }
+        });
+    }
+
+    /** A value whose slider shows while its row is under the mouse, dragged or focused. */
+    private int legacySlider(GuiGraphicsExtractor graphics, int rowRight, int y, String value, int index, int steps,
+            boolean muted, boolean enabled, IntConsumer change) {
+        int right = rowRight - 6;
+        int length = Math.clamp((clipX1 - clipX0) / 4, 44, 100);
+        int bar1 = right - 82, bar0 = bar1 - length;
+        boolean row = inside(clipX0, y, rowRight, y + LEGACY_HEIGHT, true);
+        boolean held = dragged != null && dragged == heldSlider && heldName.equals(controlName);
+        if (enabled && (held || dragged == null && (row || focus == drawing.size()))) {
+            int knob = bar0 + Math.round(length * (index / (float) steps));
+            // Over the end of a long name, when the row is narrow.
+            graphics.fill(bar0 - 6, y, bar1 + 4, y + LEGACY_HEIGHT, 0xFF1A1426);
+            graphics.fill(bar0, y + 8, bar1, y + 10, CONTROL);
+            graphics.fill(bar0, y + 8, knob, y + 10, ACCENT);
+            graphics.fill(knob - 2, y + 4, knob + 2, y + 14, TEXT);
+        }
+        graphics.text(font, value, right - font.width(value), y + 5, !enabled ? DIM : muted ? MUTED : TEXT, false);
+        if (enabled) {
+            String name = controlName;
+            controlName += " " + value;
+            hit(bar0 - 5, y, bar1 + 5, y + LEGACY_HEIGHT, true, new Control() {
+                public boolean isSlider() { return true; }
+
+                @Override
+                public void press(double mx, double my) {
+                    heldName = name;
+                    drag(mx, my);
+                }
+
+                @Override
+                public void drag(double mx, double my) {
+                    heldSlider = dragged;
+                    change.accept(Math.clamp(Math.round((float) ((mx - bar0) / length * steps)), 0, steps));
+                }
+
+                @Override
+                public boolean scroll(int direction) {
+                    change.accept(Math.clamp(index + direction, 0, steps));
+                    return true;
+                }
+            });
+        }
+        return LEGACY_HEIGHT;
+    }
+
+    /** The slider being dragged in the legacy menu, which stays visible when the mouse leaves its row. */
+    private Control heldSlider;
+    private String heldName = "";
 
     private static <T> String valueText(OptionInstanceAccessor<T> access, String title,
             T value) {
@@ -956,20 +1213,25 @@ public final class AmethystSettingsScreen extends Screen {
         controlName = title + " " + text;
         int controlWidth = Math.clamp((x1 - x0) * 9 / 20, 108, 208);
         boolean stacked = font.width(title) + controlWidth + 26 > x1 - x0;
-        int rowHeight = stacked ? 47 : 32;
+        int rowHeight = legacy ? LEGACY_HEIGHT : stacked ? 47 : 32;
         boolean hover = inside(x0, y, x1, y + rowHeight, true);
-        rounded(graphics, x0, y, x1, y + rowHeight, hover ? CARD_HOVER : CARD);
+        if (legacy) {
+            controlName = title;
+            legacyRow(graphics, x0, y, x1, Component.literal(title), null, true);
+        } else {
+            rounded(graphics, x0, y, x1, y + rowHeight, hover ? CARD_HOVER : CARD);
+        }
         int cx1 = x1 - 9;
         int cx0 = stacked ? x0 + 9 : cx1 - controlWidth;
-        graphics.text(font, title, x0 + 9, y + (stacked ? 6 : 12), TEXT, false);
+        if (!legacy) graphics.text(font, title, x0 + 9, y + (stacked ? 6 : 12), TEXT, false);
         if (hover) {
             hoveredHelp = Component.literal("Used when the game is in exclusive fullscreen. Applies when you close "
                 + "this screen.");
         }
-        slider(graphics, cx0, y + (stacked ? 20 : 5), cx1, text, current + 1, count, false, true,
+        slider(graphics, cx0, y + (legacy ? 0 : stacked ? 20 : 5), legacy ? x1 : cx1, text, current + 1, count, false, true,
             index -> window.setPreferredFullscreenVideoMode(index == 0 ? Optional.empty()
                 : Optional.of(monitor.mode(index - 1))));
-        return y + rowHeight + 4;
+        return y + rowHeight + (legacy ? 0 : 4);
     }
 
     /** The hovered option's description in a box by the mouse. */
@@ -1009,22 +1271,14 @@ public final class AmethystSettingsScreen extends Screen {
 
         String[] modes = {"vanilla", "exact", "trilinear", "fast"};
         String current = TerrainSampling.mode();
-        y = heading(graphics, x0, y, "Texture sampling");
-        controlName = "Texture sampling";
-        y += segmented(graphics, x0, y, x1, new String[] {"Vanilla", "Exact", "Trilinear", "Fast"},
-            Arrays.asList(modes).indexOf(current), -1, !TerrainSampling.forced(),
-            index -> GraphicsProfiles.setTextureSampling(modes[index])) + 5;
-        String help = TerrainSampling.forced() ? "Set by a launch flag." : switch (current) {
+        y = choice(graphics, x0, y, x1, "Texture sampling", TerrainSampling.forced() ? "Set by a launch flag."
+            : switch (current) {
             case "fast" -> "Uses one filtered read on distant surfaces. Fine textures may look slightly different.";
             case "trilinear" -> "Blends mip levels on the GPU to reduce texture reads.";
             case "exact" -> "Skips texture reads that cannot change the image.";
             default -> "Uses Minecraft's original shader.";
-        };
-        for (var line : font.split(Component.literal(help), x1 - x0 - 4)) {
-            graphics.text(font, line, x0 + 2, y, MUTED, false);
-            y += 10;
-        }
-        y += 5;
+        }, new String[] {"Vanilla", "Exact", "Trilinear", "Fast"}, Arrays.asList(modes).indexOf(current),
+            !TerrainSampling.forced(), index -> GraphicsProfiles.setTextureSampling(modes[index]));
 
         boolean warning = GraphicsProfiles.openGlWarning();
         return toggleRow(graphics, x0, y, x1, "Warn when using OpenGL",
@@ -1128,7 +1382,7 @@ public final class AmethystSettingsScreen extends Screen {
         optionsPath.push("");
         optionsChanged = false;
         optionsError = null;
-        scroll = 0;
+        toTop();
         var level = minecraft.level;
         String dimension = level == null ? "minecraft:overworld" : level.dimension().identifier().toString();
         try {
@@ -1152,7 +1406,7 @@ public final class AmethystSettingsScreen extends Screen {
         String title = screen.isEmpty() ? packName : packLang("screen." + screen, screen);
         button(graphics, x0, y, x0 + 50, y + 16, "Back", false, (mx, my) -> {
             optionsPath.pop();
-            scroll = 0;
+            toTop();
             if (optionsPath.isEmpty()) {
                 optionsPack = null;
                 optionsData = null;
@@ -1254,7 +1508,7 @@ public final class AmethystSettingsScreen extends Screen {
             graphics.centeredText(font, font.plainSubstrByWidth(label, x1 - x0 - 8), (x0 + x1) / 2, y + 5, TEXT);
             hit(x0, y, x1, y + 18, true, (mx, my) -> {
                 optionsPath.push(screen);
-                scroll = 0;
+                toTop();
             });
             String help = optionsData.lang.get("screen." + screen + ".comment");
             if (hover && help != null) {
@@ -1553,10 +1807,18 @@ public final class AmethystSettingsScreen extends Screen {
         int draw(int x0, int y, int x1);
     }
 
-    /** A card with a title and description on the left and a control on the right. */
+    /** Whether search leaves this row out. */
+    private boolean hides(Component title, String description) {
+        if (!filtering) return false;
+        if (!matches(title.getString() + " " + description)) return true;
+        matched++;
+        return false;
+    }
 
+    /** A card with a title and description on the left and a control on the right. */
     private int card(GuiGraphicsExtractor graphics, int x0, int y, int x1, Component title, String description,
             int controlHeight, int minControlWidth, Body body) {
+        if (hides(title, description)) return y;
         int width = x1 - x0;
         controlName = title.getString();
         int controlWidth = Math.clamp(width * 2 / 5, minControlWidth, Math.max(minControlWidth, 192));
@@ -1587,6 +1849,16 @@ public final class AmethystSettingsScreen extends Screen {
         int shown = GraphicsProfiles.inherited(setting, key);
         boolean inheriting = own == null && scope != Scope.DEFAULTS;
         int reset = removable(key, own) ? 14 : 0;
+        if (legacy) {
+            var name = Component.literal(title);
+            if (hides(name, description)) return y;
+            legacyRow(graphics, x0, y, x1, name, inheriting ? description + INHERITED : description, key != null);
+            controlName = title;
+            legacySlider(graphics, x1, y, format(setting, shown), toIndex.applyAsInt(shown), steps, inheriting,
+                key != null, index -> GraphicsProfiles.set(setting, key, fromIndex.applyAsInt(index)));
+            legacyReset(graphics, x0, y, title, setting, key, own);
+            return y + LEGACY_HEIGHT;
+        }
         return card(graphics, x0, y, x1, titleWithState(title, inheriting), description, 22 + reset, 96, (cx0, cy, cx1) -> {
             int height = slider(graphics, cx0, cy, cx1, format(setting, shown), toIndex.applyAsInt(shown), steps,
                 inheriting, key != null, index -> GraphicsProfiles.set(setting, key, fromIndex.applyAsInt(index)));
@@ -1600,21 +1872,81 @@ public final class AmethystSettingsScreen extends Screen {
         Integer own = key == null ? null : GraphicsProfiles.configured(setting, key);
         int shown = GraphicsProfiles.inherited(setting, key);
         boolean inheriting = own == null && scope != Scope.DEFAULTS;
-        int reset = removable(key, own) ? 14 : 0;
+        int bottom = labelsRow(graphics, x0, y, x1, legacy ? Component.literal(title) : titleWithState(title, inheriting),
+            legacy && inheriting ? description + INHERITED : description, labels, shown, inheriting ? shown : -1,
+            enabled && key != null, removable(key, own) ? 14 : 0, index -> GraphicsProfiles.set(setting, key, index),
+            (cx1, cy) -> resetLink(graphics, cx1, cy, setting, key, own));
+        if (legacy && bottom > y) legacyReset(graphics, x0, y, title, setting, key, own);
+        return bottom;
+    }
+
+    private static final String INHERITED = " Follows the level above until you change it.";
+
+    private interface Below {
+        int draw(int right, int y);
+    }
+
+    /** A row with a few named choices; {@code below} draws under them and takes {@code extra} pixels. */
+    private int labelsRow(GuiGraphicsExtractor graphics, int x0, int y, int x1, Component title, String description,
+            String[] labels, int selected, int ghost, boolean enabled, int extra, IntConsumer change, Below below) {
+        if (legacy) {
+            if (hides(title, description)) return y;
+            legacyRow(graphics, x0, y, x1, title, description, enabled);
+            controlName = title.getString() + " " + labels[selected];
+            legacyValue(graphics, x0, y, x1, labels[selected], ghost >= 0, enabled,
+                direction -> change.accept(Math.floorMod(selected + direction, labels.length)));
+            return y + LEGACY_HEIGHT;
+        }
         int choiceWidth = 4;
         for (String label : labels) {
             choiceWidth += font.width(label) + 10;
         }
-        return card(graphics, x0, y, x1, titleWithState(title, inheriting), description, 18 + reset,
-            Math.max(96, choiceWidth), (cx0, cy, cx1) -> {
-            int height = segmented(graphics, cx0, cy, cx1, labels, shown, inheriting ? shown : -1,
-                enabled && key != null, index -> GraphicsProfiles.set(setting, key, index));
-            return height + resetLink(graphics, cx1, cy + height + 4, setting, key, own);
+        return card(graphics, x0, y, x1, title, description, 18 + extra, Math.max(96, choiceWidth), (cx0, cy, cx1) -> {
+            int height = segmented(graphics, cx0, cy, cx1, labels, selected, ghost, enabled, change);
+            return height + (below == null ? 0 : below.draw(cx1, cy + height + 4));
         });
+    }
+
+    /** A choice across the whole width, with a heading above and what the chosen one does below. */
+    private int choice(GuiGraphicsExtractor graphics, int x0, int y, int x1, String title, String help,
+            String[] labels, int selected, boolean enabled, IntConsumer change) {
+        if (legacy || filtering) {
+            return labelsRow(graphics, x0, y, x1, Component.literal(title), help, labels, Math.max(0, selected), -1,
+                enabled, 0, change, null);
+        }
+        y = heading(graphics, x0, y, title);
+        controlName = title;
+        y += segmented(graphics, x0, y, x1, labels, selected, -1, enabled, change) + 5;
+        for (var line : font.split(Component.literal(help), x1 - x0 - 4)) {
+            graphics.text(font, line, x0 + 2, y, MUTED, false);
+            y += 11;
+        }
+        return y + 6;
+    }
+
+    /** In the legacy menu a setting changed at this level has its undo next to its name. */
+    private void legacyReset(GuiGraphicsExtractor graphics, int x0, int y, String title, Setting setting, String key,
+            Integer own) {
+        if (!removable(key, own)) return;
+        int left = x0 + 12 + font.width(title);
+        int right = left + font.width("Reset");
+        boolean hover = inside(left - 2, y, right + 2, y + LEGACY_HEIGHT, true);
+        graphics.text(font, "Reset", left, y + 5, hover ? ACCENT_LIGHT : DIM, false);
+        controlName = "Reset " + title;
+        hit(left - 2, y, right + 2, y + LEGACY_HEIGHT, true,
+            (mx, my) -> GraphicsProfiles.set(setting, key, scope == Scope.DEFAULTS ? Integer.valueOf(0) : null));
     }
 
     private int toggleRow(GuiGraphicsExtractor graphics, int x0, int y, int x1, String title, String description,
             boolean on, boolean enabled, Runnable flip) {
+        var name = Component.literal(title);
+        if (hides(name, description)) return y;
+        if (legacy) {
+            legacyRow(graphics, x0, y, x1, name, description, enabled);
+            controlName = title + (on ? " on" : " off");
+            checkbox(graphics, x0, y, x1, on, enabled, flip);
+            return y + LEGACY_HEIGHT;
+        }
         int bottom = card(graphics, x0, y, x1, Component.literal(title), description, 14, 54, (cx0, cy, cx1) -> {
             controlName = title + (on ? " on" : " off");
             drawSwitch(graphics, cx1, cy, title, on, enabled, flip);
@@ -1631,6 +1963,13 @@ public final class AmethystSettingsScreen extends Screen {
 
     private int statusRow(GuiGraphicsExtractor graphics, int x0, int y, int x1, String label, String value,
             int color) {
+        if (filtering) return y;
+        if (legacy) {
+            legacyRow(graphics, x0, y, x1, Component.literal(label), null, true);
+            String text = font.plainSubstrByWidth(value, (x1 - x0) * 3 / 5);
+            graphics.text(font, text, x1 - 6 - font.width(text), y + 5, color, false);
+            return y + LEGACY_HEIGHT;
+        }
         graphics.fill(x0, y + 14, x1, y + 15, 0xFF221933);
         graphics.text(font, label, x0 + 2, y + 3, MUTED, false);
         String shown = font.plainSubstrByWidth(value, (x1 - x0) / 2);
@@ -1639,6 +1978,7 @@ public final class AmethystSettingsScreen extends Screen {
     }
 
     private int notice(GuiGraphicsExtractor graphics, int x0, int y, int x1, String title, String text, int color) {
+        if (filtering) return y;
         var lines = font.split(Component.literal(text), x1 - x0 - 20);
         int height = 22 + lines.size() * 10;
         rounded(graphics, x0, y, x1, y + height, 0xFF1A1426);
@@ -1663,6 +2003,7 @@ public final class AmethystSettingsScreen extends Screen {
 
     /** The selector for which profile is being edited, and a line saying what it inherits from. */
     private int drawScope(GuiGraphicsExtractor graphics, int x0, int y, int x1) {
+        if (filtering) return y;
         var profile = GraphicsProfiles.active(minecraft);
         if (profile == null && scope != Scope.DEFAULTS) {
             scope = Scope.DEFAULTS;
@@ -1715,6 +2056,7 @@ public final class AmethystSettingsScreen extends Screen {
 
     private int slider(GuiGraphicsExtractor graphics, int x0, int y, int x1, String value, int index, int steps,
             boolean inheriting, boolean enabled, IntConsumer change) {
+        if (legacy) return legacySlider(graphics, x1, y, value, index, steps, inheriting, enabled, change);
         graphics.text(font, value, x1 - font.width(value), y, inheriting ? MUTED : ACCENT_LIGHT, false);
         int trackY = y + 15;
         int knobX = x0 + 3 + Math.round((x1 - x0 - 6) * (index / (float) steps));
@@ -1976,7 +2318,7 @@ public final class AmethystSettingsScreen extends Screen {
         if (target.clipped) {
             int delta = target.y0 < clipY0 + 5 ? target.y0 - clipY0 - 5
                 : Math.max(0, target.y1 + 5 - clipY1);
-            scroll = Math.clamp(scroll + delta, 0, maxScroll());
+            scroll = Math.clamp(view + delta, 0, maxScroll());
         }
         scheduleNarration();
     }
