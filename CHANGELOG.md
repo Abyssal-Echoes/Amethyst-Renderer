@@ -21,6 +21,9 @@
   "Modern menu" back; "Minecraft's menu" opens the game's own Video Settings.
 - Search in the settings finds Amethyst's own settings too, the Quality page is sorted into groups, and pages scroll
   smoothly.
+- Steadier frames while chunks arrive: the render thread no longer queues behind the threads that build chunks, and
+  bursts of packets and light are spread over a few frames. Distant terrain is planned in parts and uses much less
+  memory, so the game stops less often to clean it up.
 - Shader pack and GPU compatibility continues to vary; neither arbitrary water refraction nor pack-specific reflections
   are overridden by these fixes.
 
