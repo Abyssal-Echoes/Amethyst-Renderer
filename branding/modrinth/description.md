@@ -42,12 +42,13 @@ Put Iris or OptiFine packs in your `shaderpacks` folder and pick one in Video Se
 - The current pack keeps running while the next one compiles, so even Photon won't freeze the game. Switching back to a pack you used recently is instant.
 - On Minecraft 26.3, translated shaders are kept on disk, so a pack you used before has less to prepare after a restart.
 - In the F8 menu, click Bind next to a pack and press a key. Off can have a key too.
+- Your character casts its whole shadow, with armor, elytra and what it holds, in first person too.
 - Pack settings and `block.properties` work, so leaves, plants, water and light sources look the way the pack intends.
 - Amethyst comes with its own pack, Amethyst Lumen, with soft shadows, ambient occlusion, light shafts and bloom.
 
 Tested with BSL, Bliss, Complementary Unbound, Cursed Fog, Eclipse, Hysteria, IterationT, MCVHS, Photon, Spooklementary and Super Duper Vanilla.
 
-![Complementary Unbound on Amethyst](IMAGE:gallery/shader-complementary.png)
+![Complementary Unbound on Amethyst](https://raw.githubusercontent.com/Abyssal-Echoes/Amethyst-Renderer/main/branding/images/gallery/shader-complementary.png)
 
 ![upscaling](https://cdn.modrinth.com/data/cached_images/ef4841c466745a2124a7984575c69197bdf16387_0.webp)
 
@@ -62,7 +63,14 @@ All of it works with shader packs. Upscaling needs Windows x64 and a supported G
 
 ![settings](https://cdn.modrinth.com/data/cached_images/e811ad41f6557ed0403365bd4e899ea67a7bb186_0.webp)
 
-Amethyst has its own Video Settings screen, with Minecraft's video options and Amethyst's on the same pages. At the top you choose whether you're changing all worlds, this world or this dimension. Ctrl+F searches every option, and the − and + in the corner resize the menu without touching your GUI scale. Mod Menu's config button opens it too.
+Amethyst has its own Video Settings screen, with Minecraft's video options and Amethyst's on the same pages.
+
+- A plain list with the pages on the left and values on the right. Prefer cards and big sliders? Click Modern menu.
+- Minecraft's own Video Settings is one click away too.
+- Ctrl+F searches every option, Minecraft's and Amethyst's, and you can change them right in the results.
+- Terrain and upscaling can be set for all worlds, for this world or for this dimension.
+
+Mod Menu's config button opens it too.
 
 ![install](https://cdn.modrinth.com/data/cached_images/96d0baf0f9785d589c14c056c45dece7df5aed9a_0.webp)
 

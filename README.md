@@ -30,7 +30,8 @@ It replaces Sodium, Iris, Distant Horizons, Voxy, C2ME and MCUpscaler and does n
 ## Use
 
 **Options → Video Settings** opens Amethyst's settings, which include all of the game's. Terrain and upscaling can be
-set for all worlds, for one world or server, or for one dimension.
+set for all worlds, for one world or server, or for one dimension. The settings are a plain list; **Modern menu** in the
+corner shows them as cards instead, and **Minecraft's menu** opens the game's own screen.
 
 Distant terrain is off until a radius is chosen on the **Terrain** page. It works in the Overworld and in other
 dimensions without a ceiling. In singleplayer it comes from the save and the world generator; on a server it shows the

@@ -59,6 +59,7 @@ public final class AmethystSettingsScreen extends Screen {
     private static final int LEGACY_ROW = 0xA0080610;
     private static final int LEGACY_HOVER = 0xD0201830;
     private static final int LEGACY_HEIGHT = 18;
+    private static final int LEGACY_GAP = 4;
 
     /** The logo as pixels. H edge highlight, T top, E front edge, L and l left faces, R and r right faces, S sparkle. */
     private static final String[] LOGO = {
@@ -204,7 +205,7 @@ public final class AmethystSettingsScreen extends Screen {
     @Override
     protected void init() {
         if (scope == null) {
-            scope = GraphicsProfiles.active(minecraft) == null ? Scope.DEFAULTS : Scope.WORLD;
+            scope = Scope.DEFAULTS;
         }
     }
 
@@ -289,7 +290,7 @@ public final class AmethystSettingsScreen extends Screen {
         graphics.enableScissor(clipX0, clipY0, clipX1, clipY1);
         int start = clipY0 + (legacy ? 0 : 8) - view;
         hoveredHelp = null;
-        int left = clipX0 + (legacy ? 0 : 9), right = clipX1 - (legacy ? 10 : 12);
+        int left = clipX0 + (legacy ? 0 : 9), right = clipX1 - (legacy ? 0 : 12);
         controlName = page.label;
         inContent = true;
         int end = !query.isBlank() ? drawResults(graphics, left, start, right) : switch (page) {
@@ -354,11 +355,13 @@ public final class AmethystSettingsScreen extends Screen {
         int thumb = Math.max(18, length * (clipY1 - clipY0) / contentHeight);
         int travel = Math.max(1, length - thumb);
         int top = clipY0 + 4 + travel * Math.min(view, maxScroll()) / maxScroll();
-        int x = clipX1 - 7;
-        boolean hover = inside(x - 3, clipY0, clipX1, clipY1, true);
+        // The legacy menu's rows and buttons share one right edge, so its bar goes in the margin past it.
+        int x = legacy ? clipX1 + 1 : clipX1 - 7;
+        int end = legacy ? x + 4 : clipX1;
+        boolean hover = inside(x - (legacy ? 1 : 3), clipY0, end, clipY1, !legacy);
         rounded(g, x, clipY0 + 4, x + 3, clipY1 - 4, PANEL_EDGE);
         rounded(g, x, top, x + 3, top + thumb, hover ? TEXT : ACCENT);
-        hit(x - 3, clipY0, clipX1, clipY1, true, new Control() {
+        hit(x - (legacy ? 1 : 3), clipY0, end, clipY1, !legacy, new Control() {
             private double handle;
             public void press(double mx, double my) {
                 handle = my >= top && my < top + thumb ? my - top : thumb * 0.5;
@@ -664,7 +667,7 @@ public final class AmethystSettingsScreen extends Screen {
             "Distant land and water. Past 2,048 chunks only the shape of the land.", Setting.DISTANT_TERRAIN,
             DISTANT_STEPS.length - 1, AmethystSettingsScreen::distantIndex, index -> DISTANT_STEPS[index]);
         int quality = GraphicsProfiles.surfaceDetail();
-        y = choice(graphics, x0, y + 2, x1, "Distant detail", switch (quality) {
+        y = choice(graphics, x0, y + within(2), x1, "Distant detail", switch (quality) {
             case 0 -> "Simpler terrain and no preview trees for lower GPU load.";
             case 2 -> "Sharper shores and biome edges. Layered crowns and block textures extend farther.";
             default -> "Block textures up close. Forests merge into simpler patches farther away.";
@@ -692,9 +695,11 @@ public final class AmethystSettingsScreen extends Screen {
 
     private int drawGeneration(GuiGraphicsExtractor graphics, int x0, int y, int x1) {
         boolean parallel = GraphicsProfiles.parallelGeneration();
+        if (legacy) y = heading(graphics, x0, y, "New chunks");
         y = toggleRow(graphics, x0, y, x1, "Parallel chunk generation",
             "Builds new chunks on all CPU cores. Applies to every singleplayer world.",
             parallel, true, () -> GraphicsProfiles.parallelGeneration(!parallel));
+        if (legacy && !filtering) y += LEGACY_GAP;
         var profile = GraphicsProfiles.active(minecraft);
         if (filtering && profile != null && profile.singleplayer()) {
             return generationToggles(graphics, x0, y, x1, profile);
@@ -732,23 +737,27 @@ public final class AmethystSettingsScreen extends Screen {
             y = statusRow(graphics, x0, y, x1, "Scanning ring", background.ring() + " / " + far, TEXT);
         } else if (progress != null) {
             int pct = progress.ready() * 100 / progress.total();
-            rounded(graphics, x0, y, x1, y + 56, CARD);
-            graphics.text(font, "Terrain shape", x0 + 9, y + 8, TEXT, false);
-            String percentage = pct + "%";
-            graphics.text(font, percentage, x1 - 9 - font.width(percentage), y + 8,
-                pct == 100 ? GOOD : ACCENT_LIGHT, false);
-            graphics.fill(x0 + 9, y + 22, x1 - 9, y + 26, CONTROL);
-            int pixels = (x1 - x0 - 18) * progress.ready() / progress.total();
-            if (pixels > 0) graphics.fill(x0 + 9, y + 22, x0 + 9 + pixels, y + 26, pct == 100 ? GOOD : ACCENT);
-            String state = progress.state();
-            String tiles = progress.ready() + " / " + progress.total();
-            if (font.width(tiles + " tiles") + font.width(state) < x1 - x0 - 27) tiles += " tiles";
-            graphics.text(font, tiles, x0 + 9, y + 31, MUTED, false);
-            graphics.text(font, state, x1 - 9 - font.width(state), y + 31,
-                progress.failed() > 0 ? WARN : ACCENT_LIGHT, false);
-            String center = progress.radius() + " chunks around " + progress.x() + ", " + progress.z();
-            graphics.text(font, font.plainSubstrByWidth(center, x1 - x0 - 18), x0 + 9, y + 43, MUTED, false);
-            y += 61;
+            if (legacy) {
+                y = legacyProgress(graphics, x0, y, x1, progress, pct);
+            } else {
+                rounded(graphics, x0, y, x1, y + 56, CARD);
+                graphics.text(font, "Terrain shape", x0 + 9, y + 8, TEXT, false);
+                String percentage = pct + "%";
+                graphics.text(font, percentage, x1 - 9 - font.width(percentage), y + 8,
+                    pct == 100 ? GOOD : ACCENT_LIGHT, false);
+                graphics.fill(x0 + 9, y + 22, x1 - 9, y + 26, CONTROL);
+                int pixels = (x1 - x0 - 18) * progress.ready() / progress.total();
+                if (pixels > 0) graphics.fill(x0 + 9, y + 22, x0 + 9 + pixels, y + 26, pct == 100 ? GOOD : ACCENT);
+                String state = progress.state();
+                String tiles = progress.ready() + " / " + progress.total();
+                if (font.width(tiles + " tiles") + font.width(state) < x1 - x0 - 27) tiles += " tiles";
+                graphics.text(font, tiles, x0 + 9, y + 31, MUTED, false);
+                graphics.text(font, state, x1 - 9 - font.width(state), y + 31,
+                    progress.failed() > 0 ? WARN : ACCENT_LIGHT, false);
+                String center = progress.radius() + " chunks around " + progress.x() + ", " + progress.z();
+                graphics.text(font, font.plainSubstrByWidth(center, x1 - x0 - 18), x0 + 9, y + 43, MUTED, false);
+                y += 61;
+            }
             String label = progress.pinned() ? (automatic ? "Follow player" : "Stop pre-generation") : "Pre-generate radius";
             int top = y;
             boolean hover = inside(x0, top, x1, top + 18, true);
@@ -759,16 +768,35 @@ public final class AmethystSettingsScreen extends Screen {
             if (hover) hoveredHelp = Component.literal(progress.pinned() ?
                 "Release the fixed center. Finished terrain stays cached." :
                 "Fill the radius set on Terrain around your current chunk, even with automatic generation off.");
-            y += 23;
+            y += legacy ? 18 : 23;
         } else {
             y = notice(graphics, x0, y, x1, "Shape sampling unavailable",
                 "Fast terrain needs the voxel renderer and an Overworld or flat generator. Explored areas still load.",
                 MUTED);
         }
-        y = heading(graphics, x0, y + 3, "Disk use in this dimension");
+        y = heading(graphics, x0, y + gap(3), "Disk use in this dimension");
         y = statusRow(graphics, x0, y, x1, "Terrain shapes", disk == null ? "Measuring..." : bytes(disk.shapes()), TEXT);
         y = statusRow(graphics, x0, y, x1, "Detailed terrain", disk == null ? "Measuring..." : bytes(disk.detail()), TEXT);
-        return profile.singleplayer() ? generationToggles(graphics, x0, y + 3, x1, profile) : y;
+        if (!profile.singleplayer()) return y;
+        y = legacy ? heading(graphics, x0, y + LEGACY_GAP, "This world") : y + 3;
+        return generationToggles(graphics, x0, y, x1, profile);
+    }
+
+    /** The progress of the terrain's shape as rows like the others, with the bar along the first. */
+    private int legacyProgress(GuiGraphicsExtractor graphics, int x0, int y, int x1, TerrainShapes.Progress progress,
+            int pct) {
+        y = heading(graphics, x0, y, "Terrain shape");
+        int row = y;
+        y = statusRow(graphics, x0, y, x1, progress.state(), pct + "%",
+            progress.failed() > 0 ? WARN : pct == 100 ? GOOD : ACCENT_LIGHT);
+        int from = x0 + 6, to = x1 - 6;
+        graphics.fill(from, row + 15, to, row + 17, CONTROL);
+        graphics.fill(from, row + 15, from + (to - from) * progress.ready() / progress.total(), row + 17,
+            pct == 100 ? GOOD : ACCENT);
+        y = statusRow(graphics, x0, y, x1, "Tiles", progress.ready() + " / " + progress.total(), TEXT);
+        y = statusRow(graphics, x0, y, x1, "Area", progress.radius() + " chunks around " + progress.x() + ", "
+            + progress.z(), TEXT);
+        return y + 2;
     }
 
     private int generationToggles(GuiGraphicsExtractor graphics, int x0, int y, int x1, GraphicsProfiles.Profile profile) {
@@ -825,7 +853,8 @@ public final class AmethystSettingsScreen extends Screen {
         String problem = DlssProfiles.unavailable(GraphicsProfiles.inherited(Setting.UPSCALING, key()),
             GraphicsProfiles.inherited(Setting.FRAME_GENERATION, key()), GraphicsProfiles.inherited(Setting.REFLEX, key()));
         if (problem != null) y = notice(graphics, x0, y, x1, "Device support", problem, WARN);
-        y = statusRow(graphics, x0, y + 4, x1, "Rendering now", DlssProfiles.running(), GOOD);
+        y = legacy ? heading(graphics, x0, y + LEGACY_GAP, "Status") : y + 4;
+        y = statusRow(graphics, x0, y, x1, "Rendering now", DlssProfiles.running(), GOOD);
         y = statusRow(graphics, x0, y, x1, "Frame generation", DlssProfiles.frames(), TEXT);
         return y;
     }
@@ -894,7 +923,7 @@ public final class AmethystSettingsScreen extends Screen {
     private int heading(GuiGraphicsExtractor graphics, int x0, int y, String text) {
         if (filtering) return y;
         if (legacy) {
-            graphics.fill(x0, y, clipX1 - 10, y + LEGACY_HEIGHT, LEGACY_HOVER);
+            graphics.fill(x0, y, clipX1, y + LEGACY_HEIGHT, LEGACY_HOVER);
             graphics.text(font, text, x0 + 6, y + 5, ACCENT, false);
             return y + LEGACY_HEIGHT + 2;
         }
@@ -1301,7 +1330,8 @@ public final class AmethystSettingsScreen extends Screen {
         y = vulkanNotice(graphics, x0, y, x1);
         button(graphics, x0, y, x1, y + 22, "Quick switch & keybinds   " + ShaderShortcuts.menuKey(), false,
             (mx, my) -> minecraft.gui.setScreen(new ShaderSwitcher(this)));
-        y += 27;
+        y += 22 + gap(5);
+        if (legacy) y = heading(graphics, x0, y, "Packs");
         if (packs == null) {
             packs = ShaderPacks.available();
         }
@@ -1313,7 +1343,8 @@ public final class AmethystSettingsScreen extends Screen {
             boolean active = name == null ? selected == null : name.equals(selected);
             boolean hover = inside(x0, y, x1, y + 20, true);
             int fill = active ? 0xFF2A1D42 : hover ? 0xFF1C142B : 0xFF181222;
-            rounded(graphics, x0, y, x1, y + 20, fill);
+            if (legacy) graphics.fill(x0, y, x1, y + 20, active || hover ? LEGACY_HOVER : LEGACY_ROW);
+            else rounded(graphics, x0, y, x1, y + 20, fill);
             if (active) {
                 graphics.fill(x0, y + 4, x0 + 2, y + 16, ACCENT);
             }
@@ -1330,13 +1361,13 @@ public final class AmethystSettingsScreen extends Screen {
             if (name != null && (active || hover)) {
                 button(graphics, x1 - 62, y + 2, x1 - 4, y + 18, "Options", false, (mx, my) -> openPackOptions(name));
             }
-            y += 23;
+            y += legacy ? 20 : 23;
         }
-        y += 4;
+        y += gap(4);
         int color = ShaderPacks.status().startsWith("Failed") ? WARN : ShaderPacks.status().startsWith("Running")
             ? GOOD : MUTED;
         y = statusRow(graphics, x0, y, x1, "Status", ShaderPacks.status(), color);
-        y += 6;
+        y += gap(6);
         int half = (x0 + x1) / 2;
         button(graphics, x0, y, half - 3, y + 16, "Open pack folder", false, (mx, my) -> {
             var folder = minecraft.gameDirectory.toPath().resolve("shaderpacks");
@@ -1667,13 +1698,8 @@ public final class AmethystSettingsScreen extends Screen {
 
     private int drawProfiles(GuiGraphicsExtractor graphics, int x0, int y, int x1) {
         var worlds = GraphicsProfiles.worlds();
-        var lines = font.split(Component.literal("Saves and servers with their own settings. Forgetting one makes it "
-            + "follow All worlds again. Its remembered distant terrain is kept."), x1 - x0);
-        for (var line : lines) {
-            graphics.text(font, line, x0 + 1, y, DIM, false);
-            y += 10;
-        }
-        y += 6;
+        y = paragraph(graphics, x0, y, x1, "Saves and servers with their own settings. Forgetting one makes it "
+            + "follow All worlds again. Its remembered distant terrain is kept.");
         if (worlds.isEmpty()) {
             rounded(graphics, x0, y, x1, y + 34, CARD);
             graphics.centeredText(font, "No world has its own settings yet", (x0 + x1) / 2, y + 13, MUTED);
@@ -1774,12 +1800,12 @@ public final class AmethystSettingsScreen extends Screen {
         graphics.text(font, name, x0 + 52, y + 14, TEXT, false);
         graphics.text(font, font.plainSubstrByWidth("Version " + version(), x1 - x0 - 57), x0 + 52, y + 26, MUTED, false);
         graphics.text(font, "Minecraft " + SharedConstants.getCurrentVersion().name(), x0 + 52, y + 38, ACCENT_LIGHT, false);
-        y += 66;
+        y += 58 + gap(8);
 
         y = heading(graphics, x0, y, "Made by Abyssal Echoes");
         y = statusRow(graphics, x0, y, x1, "Founder", "Armazi", ACCENT_LIGHT);
         y = statusRow(graphics, x0, y, x1, "Co-Founder", "Neverite", ACCENT_LIGHT);
-        y += 6;
+        y = legacy ? heading(graphics, x0, y + LEGACY_GAP, "System") : y + 6;
         var profile = GraphicsProfiles.active(minecraft);
         y = statusRow(graphics, x0, y, x1, "Graphics API", TerrainBatches.isVulkan() ? "Vulkan" : "OpenGL",
             TerrainBatches.isVulkan() ? GOOD : WARN);
@@ -2036,19 +2062,49 @@ public final class AmethystSettingsScreen extends Screen {
                 hit(sx0, y + 2, sx1, y + 18, true, (mx, my) -> scope = option);
             }
         }
-        y += 25;
+        y += legacy ? 20 : 25;
         String line = switch (scope) {
             case DEFAULTS -> profile == null ? "Every world starts with these. Join a world to give it its own."
+                : ownSettings(profile) ? worldName(profile) + " has settings of its own, which come before these."
                 : "Every world starts with these, unless it chooses its own.";
             case WORLD -> "Editing " + worldName(profile) + ". Unchanged settings follow All worlds.";
             case DIMENSION -> "Editing " + dimensionName(profile) + " in " + worldName(profile)
                 + ". Unchanged settings follow This world.";
         };
-        for (var text : font.split(Component.literal(line), width)) {
-            graphics.text(font, text, x0 + 1, y, DIM, false);
+        return paragraph(graphics, x0, y, x1, line);
+    }
+
+    /** Whether this world or the dimension chose any setting itself. */
+    private static boolean ownSettings(GraphicsProfiles.Profile profile) {
+        for (var setting : Setting.values()) {
+            if (GraphicsProfiles.configured(setting, profile.world()) != null
+                    || GraphicsProfiles.configured(setting, profile.dimension()) != null) return true;
+        }
+        return false;
+    }
+
+    /** Small print. The legacy menu puts it on a row's background, as the world shows behind it. */
+    private int paragraph(GuiGraphicsExtractor graphics, int x0, int y, int x1, String text) {
+        var lines = font.split(Component.literal(text), x1 - x0 - (legacy ? 12 : 0));
+        if (legacy) {
+            graphics.fill(x0, y, x1, y + lines.size() * 10 + 8, LEGACY_ROW);
+            y += 5;
+        }
+        for (var line : lines) {
+            graphics.text(font, line, x0 + (legacy ? 6 : 1), y, legacy ? MUTED : DIM, false);
             y += 10;
         }
-        return y + 6;
+        return y + (legacy ? 3 + LEGACY_GAP : 6);
+    }
+
+    /** The space before a new group: the legacy menu has one size for all of them. */
+    private int gap(int modern) {
+        return legacy ? LEGACY_GAP : modern;
+    }
+
+    /** Extra space inside a group, which the legacy menu's rows do without. */
+    private int within(int modern) {
+        return legacy ? 0 : modern;
     }
 
     // ---------------------------------------------------------------------------------------------------------

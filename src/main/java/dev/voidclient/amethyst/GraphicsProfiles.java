@@ -51,8 +51,8 @@ public final class GraphicsProfiles {
         /** Null means Fast. Applies on the next resource reload. */
         String textureSampling;
         int surfaceDetail = 1;
-        /** Draw the settings as a plain list, with values on the right. */
-        boolean legacyMenu;
+        /** Draw the settings as cards instead of as a plain list with values on the right. */
+        boolean modernMenu;
         boolean distantTrees = true;
         /** Ask servers for distant terrain. Null, as in older files, means on. */
         Boolean serverTerrain;
@@ -155,11 +155,11 @@ public final class GraphicsProfiles {
     }
 
     static boolean legacyMenu() {
-        return STATE.legacyMenu;
+        return !STATE.modernMenu;
     }
 
     static void legacyMenu(boolean enabled) {
-        STATE.legacyMenu = enabled;
+        STATE.modernMenu = !enabled;
         save();
     }
 

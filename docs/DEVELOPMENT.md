@@ -55,6 +55,10 @@ Vulkan GLSL.
 | `suite.ps1` | compares both over several scenes and repeats |
 | `check-shaders.ps1` | translates and compiles every program of a folder of shader packs |
 
+With the dev tools jar, `-Damethyst.debug.slowFrames=24,10` logs what the slowest 1% of frames spent their time on, from
+24 seconds after joining a world and for 10 seconds. It needs `-Damethyst.debug.exitAfter=<seconds>` next to it. Give
+`benchmark.ps1` the jar with `-ExtraMods`.
+
 A few Java options turn parts off, to find out where a problem comes from:
 
 | Option | |

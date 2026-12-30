@@ -17,8 +17,10 @@
 - Packs that turn entity shadows off but keep the player's (`shadowEntities=false`, `shadowPlayer=true`) now get it,
   with what the player rides.
 - The rocket that boosts an elytra no longer shows on the player with shader packs, as in the game itself.
-- The settings have a legacy menu: a plain list with values on the right. The "Legacy menu" button switches to it and
-  "Modern menu" back; "Minecraft's menu" opens the game's own Video Settings.
+- The settings open as a plain list with values on the right, the legacy menu. "Modern menu" switches to the cards of
+  the alphas and "Legacy menu" back; "Minecraft's menu" opens the game's own Video Settings.
+- Terrain and upscaling settings open on All worlds instead of the current world, and say when the world you are in has
+  settings of its own.
 - Search in the settings finds Amethyst's own settings too, the Quality page is sorted into groups, and pages scroll
   smoothly.
 - Steadier frames while chunks arrive: the render thread no longer queues behind the threads that build chunks, and
