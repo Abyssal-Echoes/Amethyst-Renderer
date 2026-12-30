@@ -16,6 +16,9 @@ import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -61,7 +64,13 @@ public final class DevShots {
     /** {@code pack@seconds+pack@seconds...}: switches shader pack at those times, as the settings screen does. */
     private static final String[] SWITCHES = System.getProperty("amethyst.debug.switchPacks", "").isBlank() ? new String[0]
         : System.getProperty("amethyst.debug.switchPacks").split("\\+");
+    /** Commands run four seconds after the others. */
+    private static final String LATE_COMMANDS = System.getProperty("amethyst.debug.lateCommands", "");
+    private static boolean lateCommandsRun;
     private static int switched;
+    /** Twice a second or so, fires a rocket that is attached to the player, as when boosting an elytra. */
+    private static final boolean BOOST = Boolean.getBoolean("amethyst.debug.boost");
+    private static double lastBoost;
     private static final boolean ENABLED = SHOTS.length > 0 || VIEW.length > 0 || EXIT > 0;
     private static int screensOpened;
     private static boolean pressVideo;
@@ -217,6 +226,34 @@ public final class DevShots {
                 var source = server.createCommandSourceStack().withSuppressedOutput();
                 server.getCommands().performPrefixedCommand(source, String.format(Locale.ROOT,
                     "tp @p %.1f %.1f %.1f", x, level.getSeaLevel() + up, z));
+            });
+        }
+        if (Boolean.getBoolean("amethyst.debug.glide") && server != null && elapsed >= COMMANDS_AT + 5.0
+                && !player.isFallFlying()) {
+            player.getAbilities().flying = false;
+            player.startFallFlying();
+            server.execute(() -> server.getPlayerList().getPlayers().forEach(owner -> {
+                owner.getAbilities().flying = false;
+                owner.startFallFlying();
+            }));
+        }
+        if (BOOST && server != null && elapsed >= 4.0 && elapsed - lastBoost >= 0.4) {
+            lastBoost = elapsed;
+            server.execute(() -> {
+                for (var owner : server.getPlayerList().getPlayers()) {
+                    var level = server.overworld();
+                    level.addFreshEntity(new FireworkRocketEntity(level, new ItemStack(Items.FIREWORK_ROCKET), owner));
+                }
+            });
+        }
+        if (!lateCommandsRun && !LATE_COMMANDS.isBlank() && elapsed >= COMMANDS_AT + 4.0 && server != null) {
+            // Once the chunks the first commands teleported to are there.
+            lateCommandsRun = true;
+            server.execute(() -> {
+                var source = server.createCommandSourceStack().withSuppressedOutput();
+                for (var command : LATE_COMMANDS.split(";")) {
+                    server.getCommands().performPrefixedCommand(source, command.trim());
+                }
             });
         }
         if (!commandsRun && !COMMANDS.isBlank() && elapsed >= COMMANDS_AT && server != null) {

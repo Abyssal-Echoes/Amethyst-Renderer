@@ -12,6 +12,11 @@
   submerged dropped glass, ice and stained-glass items in tested Photon 1.4 and Complementary Unbound r5.9.3 scenes.
 - Respect the separate blend modes of water shader attachments, including Photon 1.4's material and color outputs.
   This restores placed underwater glass and ice in the tested scene while retaining pack-defined effects.
+- Players cast their whole shadow with shader packs: skins and other see-through models were left out, and in first
+  person armor, elytra, held items and other mods' cosmetics were too.
+- Packs that turn entity shadows off but keep the player's (`shadowEntities=false`, `shadowPlayer=true`) now get it,
+  with what the player rides.
+- The rocket that boosts an elytra no longer shows on the player with shader packs, as in the game itself.
 - Shader pack and GPU compatibility continues to vary; neither arbitrary water refraction nor pack-specific reflections
   are overridden by these fixes.
 

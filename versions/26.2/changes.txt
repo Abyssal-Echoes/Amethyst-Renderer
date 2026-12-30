@@ -96,9 +96,8 @@ file main/java/dev/voidclient/amethyst/PackUniforms.java
 -            vec3(out, skyColor.x(), skyColor.y(), skyColor.z());
 +            vec3(out, (skyColor >> 16 & 255) / 255.0F, (skyColor >> 8 & 255) / 255.0F, (skyColor & 255) / 255.0F);
 file main/java/dev/voidclient/amethyst/PlayerShadow.java
--        if (!camera.isFirstPerson || !player.hasPlayer || state == null || state.isInvisible || state.isSpectator
-+        if (!Minecraft.getInstance().options.getCameraType().isFirstPerson() || !player.hasPlayer || state == null
-+                || state.isInvisible || state.isSpectator
+-        if (!alone && (!camera.isFirstPerson || state.hasPose(Pose.SLEEPING))) {
++        if (!alone && (!Minecraft.getInstance().options.getCameraType().isFirstPerson() || state.hasPose(Pose.SLEEPING))) {
 
 Terrain batches: this version hands out draws of single sections, so the batches go another way.
 file main/java/dev/voidclient/amethyst/TerrainBatches.java
@@ -166,16 +165,6 @@ file main/java/dev/voidclient/amethyst/TerrainBatches.java
 +import net.minecraft.client.renderer.texture.TextureManager;
 +import org.joml.Matrix4f;
 +import org.joml.Vector4f;
-file main/java/dev/voidclient/amethyst/PlayerShadow.java
--import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-+import net.minecraft.client.Minecraft;
-+import net.minecraft.client.model.player.PlayerModel;
-+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
-
--        var renderer = dispatcher.getRenderer(state);
-+        var renderer = (AvatarRenderer<?>) (Object) dispatcher.getRenderer(state);
-
 This version samples terrain textures in the terrain shader itself.
 file main/java/dev/voidclient/amethyst/TerrainSampling.java
 -    private static final String INCLUDE = "texture_sampling.glsl";

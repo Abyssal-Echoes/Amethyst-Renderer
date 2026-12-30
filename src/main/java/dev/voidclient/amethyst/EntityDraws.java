@@ -78,6 +78,8 @@ public final class EntityDraws {
 
     static final List<Draw> LEVEL = new ArrayList<>();
     static final List<Draw> HAND = new ArrayList<>();
+    /** The player drawn for the shadow map alone: none of these draws reach the screen. */
+    static final List<Draw> BODY = new ArrayList<>();
     private static List<Draw> target;
     /** Which kinds the active pack draws itself, so the game skips its own see-through ones. */
     private static Set<Kind> replaced = Set.of();
@@ -252,6 +254,11 @@ public final class EntityDraws {
      * for see-through draws the pack draws itself, so they are not blended twice.
      */
     public static boolean record(PreparedRenderType type, StagedVertexBuffer.ExecuteInfo info, RenderPipeline pipeline) {
+        return recordDraw(type, info, pipeline) || target == BODY;
+    }
+
+    private static boolean recordDraw(PreparedRenderType type, StagedVertexBuffer.ExecuteInfo info,
+            RenderPipeline pipeline) {
         var list = target;
         OitDraw oit = list == LEVEL ? GamePipelines.oitDraw(type, pipeline) : OitDraw.NONE;
         var source = oit == OitDraw.NONE ? pipeline : GamePipelines.base(type);
@@ -346,7 +353,7 @@ public final class EntityDraws {
             RenderPipeline pipeline) {
         // Only draws into the game's own image: see-through draws for its blending passes go elsewhere. Packs replace
         // the game's round entity shadows, as in Iris.
-        if (!holdOverlays || !GamePipelines.drawsMain(type, pipeline) || info.indexBuffer() == null
+        if (!holdOverlays || target == BODY || !GamePipelines.drawsMain(type, pipeline) || info.indexBuffer() == null
                 || GamePipelines.name(pipeline).equals("pipeline/entity_shadow")) {
             return false;
         }

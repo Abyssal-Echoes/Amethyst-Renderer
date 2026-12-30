@@ -72,7 +72,6 @@
     "ShaderCompilationMixin",
     "PackFrameIdleMixin",
     "PackShaderCompilerMixin",
-    "AvatarRendererAccessor",
     "FrontendGpuDeviceAccessor",
     "StructureStartMixin",
     "StructureTemplateMixin",

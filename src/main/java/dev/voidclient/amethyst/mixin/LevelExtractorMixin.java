@@ -25,6 +25,11 @@ abstract class LevelExtractorMixin {
         if (visible || entity.isRemoved() || entity.isInvisible()) {
             return visible;
         }
+        // Some entities are never drawn, wherever the camera looks: the rocket that pushes an elytra would sit in
+        // the player's picture. Ones too far away for their size stay out as well.
+        if (!entity.shouldRender(cameraX, cameraY, cameraZ)) {
+            return false;
+        }
         double reach = ShaderPacks.entityShadowReach();
         if (reach <= 0.0) {
             return false;

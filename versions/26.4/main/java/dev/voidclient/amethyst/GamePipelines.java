@@ -25,7 +25,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SkyRenderer;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
 import net.minecraft.client.renderer.pipeline.variant.LineRenderPipelineVariant;
@@ -87,6 +90,15 @@ public final class GamePipelines {
     public static RenderPass drawInto(Supplier<String> label, GpuTextureView picture) {
         return RenderSystem.getDevice().createCommandEncoder().createRenderPass(label,
             layout(null, picture.texture().getFormat()), picture, Optional.empty());
+    }
+
+    /** Draws what was submitted, into the open frame of the game's image. */
+    static void drawFeatures(SubmitNodeStorage submits) {
+        var renderer = Minecraft.getInstance().gameRenderer;
+        try (var frame = renderer.featureRenderDispatcher().prepareFrame(submits);
+                var pass = drawInto(() -> "Amethyst submits", renderer.mainRenderTarget().getColorTextureView())) {
+            FeatureRenderDispatcher.renderAllFeatures(pass, frame);
+        }
     }
 
     /** Declares a texture that programs of a pipeline read. */

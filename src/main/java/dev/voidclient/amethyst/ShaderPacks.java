@@ -792,7 +792,7 @@ public final class ShaderPacks {
      */
     public static double entityShadowReach() {
         var active = renderer;
-        return active != null && active.failed == null && active.packShadowEntities != null
+        return active != null && active.failed == null && active.entityShadows
             ? active.uniforms.shadowDistance : 0.0;
     }
 
@@ -1007,6 +1007,7 @@ public final class ShaderPacks {
         Map<String, String> switches = Map.of();
         /** Each recorded draw's entityId, blockEntityId, item and render stage, 256 bytes apart. */
         GpuBuffer levelIds;
+        GpuBuffer bodyIds;
         final PlayerShadow playerShadow = new PlayerShadow();
         GpuBuffer handIds;
         final Set<EntityDraws.Kind> closedLogged = EnumSet.noneOf(EntityDraws.Kind.class);
@@ -1071,6 +1072,8 @@ public final class ShaderPacks {
         Pass packShadow;
         /** The pack's shadow program for entities and block entities. */
         Pass packShadowEntities;
+        /** Whether all entities cast shadows; without it packShadowEntities draws the player alone. */
+        boolean entityShadows;
         /** The pack's shadow programs for cut-out terrain, translucent terrain and block entities, or null. */
         Pass packShadowCutout;
         Pass packShadowWater;
@@ -1499,9 +1502,12 @@ public final class ShaderPacks {
                         packShadowWater = shadowProgram(pack, "shadow_water", solid, "_water", 17,
                             PackTranslator.Mode.SHADOW, defines, customs);
                     }
-                    if (!"false".equalsIgnoreCase(switches.getOrDefault("shadowEntities", "true").trim())) {
+                    // As in Iris, shadowPlayer only counts when shadowEntities is off: the player is an entity too.
+                    boolean all = !"false".equalsIgnoreCase(switches.getOrDefault("shadowEntities", "true").trim());
+                    if (all || "true".equalsIgnoreCase(switches.getOrDefault("shadowPlayer", "false").trim())) {
                         packShadowEntities = shadowProgram(pack, "shadow_entities", null, "_entities", 11,
                             PackTranslator.Mode.SHADOW_ENTITY, defines, customs);
+                        entityShadows = all && packShadowEntities != null;
                     }
                     if (!"false".equalsIgnoreCase(switches.getOrDefault("shadowBlockEntities", "true").trim())) {
                         packShadowBlock = shadowProgram(pack, "shadow_block", null, "_block", 12,
@@ -2230,11 +2236,19 @@ public final class ShaderPacks {
                     steps.add(new Object[] {packShadow, null, new ChunkSectionLayer[] {ChunkSectionLayer.SOLID}});
                     steps.add(new Object[] {packShadowCutout, null, new ChunkSectionLayer[] {ChunkSectionLayer.CUTOUT}});
                 }
-                if (packShadowEntities != null && levelIds != null) {
-                    steps.add(new Object[] {packShadowEntities, EntityDraws.Kind.OPAQUE, null});
+                // Players' skins, cosmetics and other see-through models cast shadows like the rest, as in Iris.
+                if (entityShadows && levelIds != null) {
+                    steps.add(new Object[] {packShadowEntities, EntityDraws.Kind.OPAQUE, null, EntityDraws.LEVEL});
+                    steps.add(new Object[] {packShadowEntities, EntityDraws.Kind.TRANSLUCENT, null, EntityDraws.LEVEL});
+                }
+                if (packShadowEntities != null && !EntityDraws.BODY.isEmpty()) {
+                    for (var kind : new EntityDraws.Kind[] {EntityDraws.Kind.OPAQUE, EntityDraws.Kind.BLOCK,
+                            EntityDraws.Kind.TRANSLUCENT}) {
+                        steps.add(new Object[] {packShadowEntities, kind, null, EntityDraws.BODY});
+                    }
                 }
                 if (packShadowBlock != null && levelIds != null) {
-                    steps.add(new Object[] {packShadowBlock, EntityDraws.Kind.BLOCK, null});
+                    steps.add(new Object[] {packShadowBlock, EntityDraws.Kind.BLOCK, null, EntityDraws.LEVEL});
                 }
                 if (packShadowWater != null) {
                     steps.add(new Object[] {packShadowWater, null, new ChunkSectionLayer[] {ChunkSectionLayer.TRANSLUCENT}});
@@ -2279,7 +2293,9 @@ public final class ShaderPacks {
                                 pass.setPipeline(program.compiled);
                                 RenderSystem.bindDefaultUniforms(pass);
                                 pass.setUniform(PackTranslator.BLOCK, frame);
-                                drawRecorded(pass, program, EntityDraws.LEVEL, levelIds, (EntityDraws.Kind) step[1]);
+                                boolean body = step[3] == EntityDraws.BODY;
+                                drawRecorded(pass, program, body ? EntityDraws.BODY : EntityDraws.LEVEL,
+                                    body ? bodyIds : levelIds, (EntityDraws.Kind) step[1]);
                             }
                         }
                     }
@@ -3191,16 +3207,12 @@ public final class ShaderPacks {
                 }
                 beginPasses.forEach(pass -> runComputes(pass, false));
             }
-            var body = shadowPipeline != null && packShadowEntities != null
-                    && !"false".equalsIgnoreCase(switches.getOrDefault("shadowPlayer", "true").trim())
-                ? playerShadow.build(encoder, camera, player, dispatcher, entityIds.getOrDefault("player", -1)) : null;
-            if (body != null) EntityDraws.LEVEL.add(body);
-            try {
-                levelIds = writeIds(encoder, EntityDraws.LEVEL, levelIds);
-                if (shadowPipeline != null) renderShadow(encoder);
-            } finally {
-                if (body != null) EntityDraws.LEVEL.removeLast();
+            EntityDraws.BODY.clear();
+            if (shadowPipeline != null && packShadowEntities != null) {
+                bodyIds = writeIds(encoder, playerShadow.build(camera, player, dispatcher, !entityShadows), bodyIds);
             }
+            levelIds = writeIds(encoder, EntityDraws.LEVEL, levelIds);
+            if (shadowPipeline != null) renderShadow(encoder);
             shadowcompPasses.forEach(pass -> runComputes(pass, true));
             run(encoder, prepare, main.getColorTextureView(), main.getDepthTextureView(), null);
             for (var pass : packPrepare) {
@@ -3719,7 +3731,6 @@ public final class ShaderPacks {
             if (closed) return;
             closed = true;
             job.close();
-            playerShadow.close();
             distantWay.close();
             nearWay.close();
             if (storage != null) {
@@ -3752,6 +3763,10 @@ public final class ShaderPacks {
             if (levelIds != null) {
                 levelIds.close();
                 levelIds = null;
+            }
+            if (bodyIds != null) {
+                bodyIds.close();
+                bodyIds = null;
             }
             if (handIds != null) {
                 handIds.close();
